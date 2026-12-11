@@ -1,4 +1,16 @@
-import { Camera, Check, Minus, Moon, Play, Plus, RefreshCw, Timer, Trash2 } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Minus,
+  Moon,
+  Plus,
+  RefreshCw,
+  Timer,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ExerciseSpec } from '../data/program';
 import {
@@ -17,7 +29,9 @@ interface WorkoutViewProps {
 
 function playTimerChime() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -38,8 +52,11 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
   const [sleepUnder6h, setSleepUnder6h] = useState(false);
   const [swappedNames, setSwappedNames] = useState<Record<string, string>>({});
+  const [expandedCues, setExpandedCues] = useState<Record<string, boolean>>({});
   const [activeSets, setActiveSets] = useState<Record<string, LoggedSet[]>>({});
-  const [draftInputs, setDraftInputs] = useState<Record<string, { weight: string; reps: string; rir: string }>>({});
+  const [draftInputs, setDraftInputs] = useState<
+    Record<string, { weight: string; reps: string; rir: string }>
+  >({});
   const [coachExercise, setCoachExercise] = useState<ExerciseSpec | null>(null);
   const [restRemaining, setRestRemaining] = useState<number | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
@@ -66,7 +83,8 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
     (sum, ex) => sum + (activeSets[ex.id]?.length ?? 0),
     0,
   );
-  const sessionPct = totalTargetSets > 0 ? Math.min(100, Math.round((totalLoggedSets / totalTargetSets) * 100)) : 0;
+  const sessionPct =
+    totalTargetSets > 0 ? Math.min(100, Math.round((totalLoggedSets / totalTargetSets) * 100)) : 0;
 
   useEffect(() => {
     if (restRemaining === null) return;
@@ -75,7 +93,10 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
       setRestRemaining(null);
       return;
     }
-    const id = window.setTimeout(() => setRestRemaining((r) => (r !== null ? r - 1 : null)), 1000);
+    const id = window.setTimeout(
+      () => setRestRemaining((r) => (r !== null ? r - 1 : null)),
+      1000,
+    );
     return () => clearTimeout(id);
   }, [restRemaining]);
 
@@ -89,12 +110,21 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
 
   const getDraft = (ex: ExerciseSpec) => {
     if (draftInputs[ex.id]) return draftInputs[ex.id];
+    const current = activeSets[ex.id] ?? [];
+    if (current.length > 0) {
+      const last = current[current.length - 1];
+      return {
+        weight: String(last.weightKg),
+        reps: String(last.reps),
+        rir: String(last.rir),
+      };
+    }
     const prev = getPreviousSets(ex.id);
     const rec = evaluateSetProgression(ex, prev, sleepUnder6h);
     return {
       weight: String(rec.nextWeightKg),
       reps: String(ex.repMin),
-      rir: sleepUnder6h ? '2' : '2',
+      rir: '2',
     };
   };
 
@@ -126,7 +156,9 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
 
   const removeSet = (exId: string, idx: number) => {
     setActiveSets((prev) => {
-      const list = (prev[exId] ?? []).filter((_, i) => i !== idx).map((s, i) => ({ ...s, setNumber: i + 1 }));
+      const list = (prev[exId] ?? [])
+        .filter((_, i) => i !== idx)
+        .map((s, i) => ({ ...s, setNumber: i + 1 }));
       return { ...prev, [exId]: list };
     });
   };
@@ -152,17 +184,20 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
     });
 
     setActiveSets({});
+    setRestRemaining(null);
     setSavedBanner(`${day.shortName} saved! Progression updated for your next session.`);
     window.setTimeout(() => setSavedBanner(null), 4000);
   };
 
   return (
     <div className="workout-view">
-      <div className="day-tabs">
+      <div className="day-tabs" role="tablist" aria-label="Workout days">
         {routine.days.map((d, idx) => (
           <button
             key={`${d.id}_${idx}`}
             type="button"
+            role="tab"
+            aria-selected={idx === selectedDayIdx}
             className={`day-tab ${idx === selectedDayIdx ? 'active' : ''}`}
             onClick={() => setSelectedDayIdx(idx)}
           >
@@ -174,38 +209,68 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
 
       <div className="day-header-card">
         <div className="day-header-main">
+          <div className="day-kicker">TODAY&apos;S SESSION • ~{day.estMinutes} MIN</div>
           <h2>{day.title}</h2>
-          <p className="muted">
-            {day.focus} &nbsp;•&nbsp; ~{day.estMinutes} min
-          </p>
-          <div className="session-progress" aria-label={`Session progress: ${totalLoggedSets} of ${totalTargetSets} sets`}>
+          <p className="muted">{day.focus}</p>
+          <div
+            className="session-progress"
+            aria-label={`Session progress: ${totalLoggedSets} of ${totalTargetSets} sets`}
+          >
             <div className="session-progress-bar">
               <div className="session-progress-fill" style={{ width: `${sessionPct}%` }} />
             </div>
-            <span>{totalLoggedSets} / {totalTargetSets} sets ({sessionPct}%)</span>
+            <span>
+              {totalLoggedSets} / {totalTargetSets} sets ({sessionPct}%)
+            </span>
           </div>
         </div>
-        <button
-          type="button"
-          className={`sleep-toggle ${sleepUnder6h ? 'active' : ''}`}
-          aria-pressed={sleepUnder6h}
-          onClick={() => setSleepUnder6h((s) => !s)}
-        >
-          <Moon size={16} />
-          <span>{sleepUnder6h ? 'Sleep <6h Mode ON (2–3 RIR)' : 'Sleep <6h Autoregulation'}</span>
-        </button>
+
+        <div className="day-header-controls">
+          <button
+            type="button"
+            className={`sleep-toggle ${sleepUnder6h ? 'active' : ''}`}
+            aria-pressed={sleepUnder6h}
+            onClick={() => setSleepUnder6h((s) => !s)}
+          >
+            <Moon size={15} />
+            <span>{sleepUnder6h ? 'Sleep <6h ON (2–3 RIR)' : 'Sleep <6h Mode'}</span>
+          </button>
+
+          <div className="timer-presets" role="group" aria-label="Quick rest timer presets">
+            <span className="timer-presets-lbl">
+              <Timer size={14} /> Rest:
+            </span>
+            {[60, 90, 120, 180].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                className="preset-btn"
+                onClick={() => setRestRemaining(sec)}
+              >
+                {sec < 120 ? `${sec}s` : `${sec / 60}m`}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {restRemaining !== null && (
-        <div className="rest-banner">
+        <div className="rest-banner" role="status" aria-live="polite">
           <div className="rest-left">
             <Timer size={18} />
             <span>
-              Rest Timer: <strong>{Math.floor(restRemaining / 60)}:{String(restRemaining % 60).padStart(2, '0')}</strong>
+              Rest Timer:{' '}
+              <strong>
+                {Math.floor(restRemaining / 60)}:{String(restRemaining % 60).padStart(2, '0')}
+              </strong>
             </span>
           </div>
           <div className="rest-actions">
-            <button type="button" className="mini-btn" onClick={() => setRestRemaining((r) => (r ?? 0) + 15)}>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => setRestRemaining((r) => (r ?? 0) + 15)}
+            >
               +15s
             </button>
             <button type="button" className="mini-btn" onClick={() => setRestRemaining(null)}>
@@ -253,25 +318,34 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
           const targetSets =
             sleepUnder6h && ex.isIsolation && ex.sets > 2 ? ex.sets - 1 : ex.sets;
           const displayName = swappedNames[ex.id] ?? ex.name;
+          const isComplete = currentSets.length >= targetSets;
+          const cuesOpen = !!expandedCues[ex.id];
 
           return (
-            <div key={ex.id} className="ex-card">
+            <div key={ex.id} className={`ex-card ${isComplete ? 'completed' : ''}`}>
               <div className="ex-top">
                 <div>
                   <span className="ex-num">#{idx + 1}</span>
                   <h3>{displayName}</h3>
+                  {isComplete && (
+                    <span className="done-badge">
+                      <CheckCircle2 size={14} /> {currentSets.length}/{targetSets}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
                   className="camera-btn"
                   onClick={() => setCoachExercise(ex)}
                 >
-                  <Camera size={16} /> AI Form Check
+                  <Camera size={15} /> AI Form Check
                 </button>
               </div>
 
               <div className="ex-meta">
-                <span>{targetSets} × {ex.repMin}–{ex.repMax} reps</span>
+                <span>
+                  {targetSets} × {ex.repMin}–{ex.repMax} reps
+                </span>
                 <span>{sleepUnder6h ? '2–3 RIR (Sleep Adj)' : ex.rirTarget}</span>
                 <span>Rest {Math.round(ex.restSeconds)}s</span>
                 <span>Tempo {ex.tempo}</span>
@@ -282,28 +356,47 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
                 <span>{rec.detail}</span>
               </div>
 
-              <div className="ex-cues">
-                <p><strong>How to:</strong> {ex.howTo}</p>
-                <p><strong>Avoid:</strong> {ex.mistakes}</p>
-              </div>
+              <button
+                type="button"
+                className="cues-toggle"
+                aria-expanded={cuesOpen}
+                onClick={() =>
+                  setExpandedCues((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }))
+                }
+              >
+                <span>Form Cues &amp; Alternatives</span>
+                {cuesOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
 
-              {ex.alternatives.length > 0 && (
-                <div className="swap-row">
-                  <RefreshCw size={14} />
-                  <span>Alternative:</span>
-                  <select
-                    value={displayName}
-                    onChange={(e) =>
-                      setSwappedNames((prev) => ({ ...prev, [ex.id]: e.target.value }))
-                    }
-                  >
-                    <option value={ex.name}>{ex.name} (Primary)</option>
-                    {ex.alternatives.map((alt) => (
-                      <option key={alt} value={alt}>
-                        {alt}
-                      </option>
-                    ))}
-                  </select>
+              {cuesOpen && (
+                <div className="cues-drawer">
+                  <div className="ex-cues">
+                    <p>
+                      <strong>How to:</strong> {ex.howTo}
+                    </p>
+                    <p>
+                      <strong>Avoid:</strong> {ex.mistakes}
+                    </p>
+                  </div>
+                  {ex.alternatives.length > 0 && (
+                    <div className="swap-row">
+                      <RefreshCw size={14} />
+                      <span>Alternative:</span>
+                      <select
+                        value={displayName}
+                        onChange={(e) =>
+                          setSwappedNames((prev) => ({ ...prev, [ex.id]: e.target.value }))
+                        }
+                      >
+                        <option value={ex.name}>{ex.name} (Primary)</option>
+                        {ex.alternatives.map((alt) => (
+                          <option key={alt} value={alt}>
+                            {alt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -315,7 +408,8 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
                         Set {s.setNumber}: <strong>{s.weightKg} kg × {s.reps}</strong> @ {s.rir} RIR
                         {typeof s.formScore === 'number' && (
                           <em className={s.formScore >= 85 ? 'good' : 'warn'}>
-                            {' '}• {s.formScore}% form
+                            {' '}
+                            • {s.formScore}% form
                           </em>
                         )}
                       </span>
@@ -449,18 +543,18 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
         })}
       </div>
 
-      <div className="finish-bar">
-        <button type="button" className="primary-btn large" onClick={handleFinishWorkout}>
-          <Check size={18} /> Finish &amp; Save {day.shortName} Session
-        </button>
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={() => setRestRemaining(90)}
-        >
-          <Play size={15} /> Quick 90s Timer
-        </button>
-      </div>
+      {totalLoggedSets > 0 && (
+        <div className="floating-save-bar">
+          <div className="floating-save-inner">
+            <span>
+              <strong>{totalLoggedSets}</strong> / {totalTargetSets} sets logged
+            </span>
+            <button type="button" className="primary-btn" onClick={handleFinishWorkout}>
+              <Check size={17} /> Finish &amp; Save {day.shortName}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
