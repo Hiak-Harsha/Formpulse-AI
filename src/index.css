@@ -1078,3 +1078,151 @@ body {
   font-weight: 600;
   color: var(--forest-deep);
 }
+
+/* Accessibility & Keyboard Focus */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+
+.day-header-card button:focus-visible,
+.rest-banner button:focus-visible {
+  outline-color: #ffffff;
+}
+
+/* Session Progress Bar */
+.day-header-main {
+  flex: 1;
+  min-width: 220px;
+}
+
+.session-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-progress-bar {
+  flex: 1;
+  max-width: 240px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.session-progress-fill {
+  height: 100%;
+  background: #34d399;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+/* 1-Tap Weight & Rep Steppers */
+.stepper-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stepper-lbl {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.stepper-box {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.stepper-box input {
+  width: 60px;
+  border: none;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  text-align: center;
+  background: transparent;
+  padding: 7px 4px;
+}
+
+.step-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 38px;
+  background: transparent;
+  border: none;
+  color: var(--forest-deep);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.step-btn:hover {
+  background: var(--surface-2);
+}
+
+/* Comfortable Touch Targets & Mobile Polish */
+.nav-tabs button,
+.primary-btn,
+.secondary-btn,
+.add-set-btn,
+.camera-btn,
+.tab-btn,
+.icon-btn {
+  min-height: 38px;
+}
+
+.set-chip button {
+  min-width: 36px;
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+
+.set-chip button:hover {
+  background: var(--surface-3);
+  color: var(--red);
+}
+
+@media (max-width: 640px) {
+  .top-nav {
+    padding: 10px 14px;
+  }
+  .nav-tabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .nav-tabs button {
+    flex: 1;
+    justify-content: center;
+    padding: 8px 8px;
+    font-size: 0.8rem;
+    min-height: 42px;
+  }
+  .step-btn,
+  .add-set-btn,
+  .primary-btn,
+  .secondary-btn,
+  .camera-btn {
+    min-height: 44px;
+  }
+  .add-set-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

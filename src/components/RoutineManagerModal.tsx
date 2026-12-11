@@ -1,5 +1,5 @@
 import { FileUp, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { parseRoutineText, type RoutineProgram } from '../engine/routineParser';
 
 interface RoutineManagerModalProps {
@@ -43,6 +43,14 @@ export function RoutineManagerModal({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<RoutineProgram | null>(null);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -85,17 +93,25 @@ export function RoutineManagerModal({
   };
 
   return (
-    <div className="modal-backdrop">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="routine-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="modal-card routine-modal">
         <div className="coach-header">
           <div>
             <span className="pill-badge">DYNAMIC ROUTINE ENGINE</span>
-            <h3>Switch or Upload Any Workout Routine</h3>
+            <h3 id="routine-modal-title">Switch or Upload Any Workout Routine</h3>
             <p className="muted">
               Upload a `.txt`, `.md`, `.csv`, or `.json` plan — AI automatically maps every exercise to its camera form rules.
             </p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose}>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close routine manager">
             <X size={18} />
           </button>
         </div>

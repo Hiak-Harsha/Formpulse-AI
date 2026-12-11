@@ -1,4 +1,4 @@
-import { Camera, Check, Moon, Play, Plus, RefreshCw, Timer, Trash2 } from 'lucide-react';
+import { Camera, Check, Minus, Moon, Play, Plus, RefreshCw, Timer, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ExerciseSpec } from '../data/program';
 import {
@@ -48,7 +48,25 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
     setSelectedDayIdx(0);
   }, [routine.id]);
 
+  useEffect(() => {
+    if (!coachExercise) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCoachExercise(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [coachExercise]);
+
   const day = routine.days[selectedDayIdx] ?? routine.days[0];
+  const totalTargetSets = day.exercises.reduce(
+    (sum, ex) => sum + (sleepUnder6h && ex.isIsolation && ex.sets > 2 ? ex.sets - 1 : ex.sets),
+    0,
+  );
+  const totalLoggedSets = day.exercises.reduce(
+    (sum, ex) => sum + (activeSets[ex.id]?.length ?? 0),
+    0,
+  );
+  const sessionPct = totalTargetSets > 0 ? Math.min(100, Math.round((totalLoggedSets / totalTargetSets) * 100)) : 0;
 
   useEffect(() => {
     if (restRemaining === null) return;
@@ -155,15 +173,22 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
       </div>
 
       <div className="day-header-card">
-        <div>
+        <div className="day-header-main">
           <h2>{day.title}</h2>
           <p className="muted">
             {day.focus} &nbsp;•&nbsp; ~{day.estMinutes} min
           </p>
+          <div className="session-progress" aria-label={`Session progress: ${totalLoggedSets} of ${totalTargetSets} sets`}>
+            <div className="session-progress-bar">
+              <div className="session-progress-fill" style={{ width: `${sessionPct}%` }} />
+            </div>
+            <span>{totalLoggedSets} / {totalTargetSets} sets ({sessionPct}%)</span>
+          </div>
         </div>
         <button
           type="button"
           className={`sleep-toggle ${sleepUnder6h ? 'active' : ''}`}
+          aria-pressed={sleepUnder6h}
           onClick={() => setSleepUnder6h((s) => !s)}
         >
           <Moon size={16} />
@@ -193,7 +218,15 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
       {savedBanner && <div className="alert success">{savedBanner}</div>}
 
       {coachExercise && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${coachExercise.name} AI Form Coach`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCoachExercise(null);
+          }}
+        >
           <div className="modal-card">
             <CameraCoach
               exercise={coachExercise}
@@ -286,8 +319,13 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
                           </em>
                         )}
                       </span>
-                      <button type="button" onClick={() => removeSet(ex.id, sIdx)} title="Remove set">
-                        <Trash2 size={14} />
+                      <button
+                        type="button"
+                        onClick={() => removeSet(ex.id, sIdx)}
+                        aria-label={`Remove set ${s.setNumber}`}
+                        title="Remove set"
+                      >
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   ))}
@@ -295,39 +333,104 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
               )}
 
               <div className="set-input-row">
-                <label>
-                  kg
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={draft.weight}
-                    onChange={(e) =>
-                      setDraftInputs((p) => ({
-                        ...p,
-                        [ex.id]: { ...draft, weight: e.target.value },
-                      }))
-                    }
-                  />
-                </label>
-                <label>
-                  Reps
-                  <input
-                    type="number"
-                    value={draft.reps}
-                    onChange={(e) =>
-                      setDraftInputs((p) => ({
-                        ...p,
-                        [ex.id]: { ...draft, reps: e.target.value },
-                      }))
-                    }
-                  />
-                </label>
+                <div className="stepper-field">
+                  <span className="stepper-lbl">Weight (kg)</span>
+                  <div className="stepper-box">
+                    <button
+                      type="button"
+                      className="step-btn"
+                      aria-label={`Decrease weight by ${ex.incrementKg} kg`}
+                      onClick={() => {
+                        const next = Math.max(0, (Number(draft.weight) || 0) - ex.incrementKg);
+                        setDraftInputs((p) => ({
+                          ...p,
+                          [ex.id]: { ...draft, weight: String(Number(next.toFixed(2))) },
+                        }));
+                      }}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <input
+                      type="number"
+                      step="0.5"
+                      aria-label="Weight in kg"
+                      value={draft.weight}
+                      onChange={(e) =>
+                        setDraftInputs((p) => ({
+                          ...p,
+                          [ex.id]: { ...draft, weight: e.target.value },
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="step-btn"
+                      aria-label={`Increase weight by ${ex.incrementKg} kg`}
+                      onClick={() => {
+                        const next = (Number(draft.weight) || 0) + ex.incrementKg;
+                        setDraftInputs((p) => ({
+                          ...p,
+                          [ex.id]: { ...draft, weight: String(Number(next.toFixed(2))) },
+                        }));
+                      }}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="stepper-field">
+                  <span className="stepper-lbl">Reps</span>
+                  <div className="stepper-box">
+                    <button
+                      type="button"
+                      className="step-btn"
+                      aria-label="Decrease reps by 1"
+                      onClick={() => {
+                        const next = Math.max(1, (Number(draft.reps) || ex.repMin) - 1);
+                        setDraftInputs((p) => ({
+                          ...p,
+                          [ex.id]: { ...draft, reps: String(next) },
+                        }));
+                      }}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <input
+                      type="number"
+                      aria-label="Reps"
+                      value={draft.reps}
+                      onChange={(e) =>
+                        setDraftInputs((p) => ({
+                          ...p,
+                          [ex.id]: { ...draft, reps: e.target.value },
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="step-btn"
+                      aria-label="Increase reps by 1"
+                      onClick={() => {
+                        const next = (Number(draft.reps) || ex.repMin) + 1;
+                        setDraftInputs((p) => ({
+                          ...p,
+                          [ex.id]: { ...draft, reps: String(next) },
+                        }));
+                      }}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+
                 <label>
                   RIR
                   <input
                     type="number"
                     min="0"
                     max="5"
+                    aria-label="Reps in reserve"
                     value={draft.rir}
                     onChange={(e) =>
                       setDraftInputs((p) => ({

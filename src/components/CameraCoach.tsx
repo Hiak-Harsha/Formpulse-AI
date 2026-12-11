@@ -338,7 +338,7 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
             <span>{voiceEnabled ? 'Voice On' : 'Muted'}</span>
           </button>
           {onClose && (
-            <button type="button" className="icon-btn" onClick={onClose}>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close camera coach">
               <X size={18} />
             </button>
           )}
