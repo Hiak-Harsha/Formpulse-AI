@@ -20,6 +20,7 @@ import {
 } from '../engine/progression';
 import type { RoutineProgram } from '../engine/routineParser';
 import { CameraCoach } from './CameraCoach';
+import { ExerciseFormDemo } from './ExerciseFormDemo';
 
 interface WorkoutViewProps {
   routine: RoutineProgram;
@@ -364,12 +365,13 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
                   setExpandedCues((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }))
                 }
               >
-                <span>Form Cues &amp; Alternatives</span>
+                <span>Form Demo, Cues &amp; Alternatives</span>
                 {cuesOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
               </button>
 
               {cuesOpen && (
                 <div className="cues-drawer">
+                  <ExerciseFormDemo profile={ex.biomechProfile} exerciseName={displayName} />
                   <div className="ex-cues">
                     <p>
                       <strong>How to:</strong> {ex.howTo}

@@ -1,27 +1,29 @@
 :root {
-  /* Heritage Athletic Precision: Lacoste Heritage + Apple + Airbnb + Raycast + Stripe */
-  --bg: #faf9f6;
+  /* Monochrome + Electric Cobalt (Apple + Stripe + Raycast + Airbnb) — Zero Green Brand */
+  --bg: #f8fafc;
   --surface: #ffffff;
-  --surface-2: #f3f1ec;
-  --surface-3: #eae7e0;
-  --border: rgba(16, 42, 34, 0.1);
-  --border-hover: rgba(16, 42, 34, 0.22);
-  --forest: #103d2e;
-  --forest-deep: #0b291f;
-  --forest-soft: rgba(16, 61, 46, 0.08);
-  --text: #141c18;
-  --text-2: #44524b;
-  --muted: #6e7b74;
-  --coral: #e1484d;
-  --coral-soft: rgba(225, 72, 77, 0.1);
-  --good: #0e9f6e;
-  --good-soft: rgba(14, 159, 110, 0.1);
-  --amber: #c27803;
-  --amber-soft: rgba(194, 120, 3, 0.1);
-  --red: #d92d20;
-  --red-soft: rgba(217, 45, 32, 0.1);
-  --shadow-card: 0 1px 2px rgba(16, 42, 34, 0.04), 0 4px 12px rgba(16, 42, 34, 0.04);
-  --shadow-lift: 0 6px 20px rgba(16, 42, 34, 0.08), 0 2px 6px rgba(16, 42, 34, 0.04);
+  --surface-2: #f1f5f9;
+  --surface-3: #e2e8f0;
+  --border: #e2e8f0;
+  --border-hover: #cbd5e1;
+  --forest: #111827;
+  --forest-deep: #09090b;
+  --forest-soft: rgba(37, 99, 235, 0.08);
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --text: #0f172a;
+  --text-2: #475569;
+  --muted: #64748b;
+  --coral: #e11d48;
+  --coral-soft: rgba(225, 29, 72, 0.08);
+  --good: #16a34a;
+  --good-soft: rgba(22, 163, 74, 0.09);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.1);
+  --red: #dc2626;
+  --red-soft: rgba(220, 38, 38, 0.1);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --shadow-lift: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
 * {
@@ -180,8 +182,8 @@ body {
 }
 
 .day-header-card {
-  background: radial-gradient(circle at 90% 10%, rgba(52, 211, 153, 0.16), transparent 45%),
-              linear-gradient(145deg, #103d2e 0%, #092119 100%);
+  background: radial-gradient(circle at 92% 12%, rgba(37, 99, 235, 0.24), transparent 48%),
+              linear-gradient(145deg, #111827 0%, #09090b 100%);
   color: #ffffff;
   border-radius: 18px;
   padding: 20px 22px;
@@ -198,7 +200,7 @@ body {
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #6ee7b7;
+  color: #93c5fd;
   margin-bottom: 4px;
 }
 
@@ -1174,9 +1176,116 @@ textarea:focus-visible {
 
 .session-progress-fill {
   height: 100%;
-  background: #34d399;
+  background: #3b82f6;
   border-radius: 999px;
   transition: width 0.25s ease;
+}
+
+/* Precision Form Demo (Animated SVG + Reference Sheet) */
+.form-demo-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.form-demo-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.demo-tabs {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--surface-2);
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.demo-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.demo-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.demo-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tempo-phase-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--forest-soft);
+  color: var(--accent);
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.svg-demo-stage,
+.diagram-demo-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.demo-svg {
+  width: 100%;
+  max-width: 300px;
+  height: 210px;
+}
+
+.diagram-demo-stage img {
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.svg-demo-cue {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: center;
 }
 
 /* 1-Tap Weight & Rep Steppers */
@@ -1310,7 +1419,7 @@ textarea:focus-visible {
 .floating-save-inner {
   width: 100%;
   max-width: 560px;
-  background: rgba(11, 41, 31, 0.92);
+  background: rgba(15, 23, 42, 0.94);
   backdrop-filter: blur(16px);
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1320,7 +1429,7 @@ textarea:focus-visible {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  box-shadow: 0 12px 32px rgba(11, 41, 31, 0.28);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
   font-variant-numeric: tabular-nums;
   font-size: 0.88rem;
 }

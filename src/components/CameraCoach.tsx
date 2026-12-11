@@ -19,6 +19,7 @@ import {
   type Landmark,
   type TrackerState,
 } from '../engine/biomechanics';
+import { ExerciseFormDemo } from './ExerciseFormDemo';
 
 interface CameraCoachProps {
   exercise: ExerciseSpec;
@@ -67,6 +68,7 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [showDemo, setShowDemo] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [evalResult, setEvalResult] = useState<FrameEvaluation>(() =>
     evaluateFrame(exercise.biomechProfile, [], createInitialTrackerState(), 0),
@@ -369,7 +371,20 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
             <FlipHorizontal size={16} /> {facingMode === 'user' ? 'Front Cam' : 'Rear Cam'}
           </button>
         )}
+        <button
+          type="button"
+          className={`tab-btn ${showDemo ? 'active' : ''}`}
+          onClick={() => setShowDemo((s) => !s)}
+        >
+          <Video size={16} /> {showDemo ? 'Hide Form Demo' : 'Reference Form Demo'}
+        </button>
       </div>
+
+      {showDemo && (
+        <div style={{ marginBottom: '12px' }}>
+          <ExerciseFormDemo profile={exercise.biomechProfile} exerciseName={exercise.name} />
+        </div>
+      )}
 
       {modelError && <div className="alert error">{modelError}</div>}
       {cameraError && <div className="alert warn">{cameraError}</div>}
