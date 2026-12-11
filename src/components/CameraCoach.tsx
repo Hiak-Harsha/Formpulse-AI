@@ -1,0 +1,480 @@
+import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import {
+  Camera,
+  CheckCircle2,
+  FlipHorizontal,
+  RotateCcw,
+  Upload,
+  Video,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ExerciseSpec } from '../data/program';
+import {
+  createInitialTrackerState,
+  evaluateFrame,
+  type FrameEvaluation,
+  type Landmark,
+  type TrackerState,
+} from '../engine/biomechanics';
+
+interface CameraCoachProps {
+  exercise: ExerciseSpec;
+  onSaveSet: (reps: number, formScore: number, faults: string[]) => void;
+  onClose?: () => void;
+}
+
+const POSE_CONNECTIONS: [number, number][] = [
+  [11, 12],
+  [11, 13],
+  [13, 15],
+  [12, 14],
+  [14, 16],
+  [11, 23],
+  [12, 24],
+  [23, 24],
+  [23, 25],
+  [25, 27],
+  [24, 26],
+  [26, 28],
+  [27, 31],
+  [28, 32],
+];
+
+const STATUS_HEX: Record<'teal' | 'amber' | 'red', string> = {
+  teal: '#10b981',
+  amber: '#f59e0b',
+  red: '#ef4444',
+};
+
+export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const landmarkerRef = useRef<PoseLandmarker | null>(null);
+  const stateRef = useRef<TrackerState>(createInitialTrackerState());
+  const rafRef = useRef<number | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const lastVideoTsRef = useRef<number>(0);
+  const lastSpokenRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+  const lastRepSpokenRef = useRef<number>(0);
+
+  const [mode, setMode] = useState<'camera' | 'video'>('camera');
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [modelReady, setModelReady] = useState(false);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [evalResult, setEvalResult] = useState<FrameEvaluation>(() =>
+    evaluateFrame(exercise.biomechProfile, [], createInitialTrackerState(), 0),
+  );
+
+  const speak = useCallback(
+    (text: string, force = false) => {
+      if (!voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      const now = Date.now();
+      if (!force && lastSpokenRef.current.text === text && now - lastSpokenRef.current.at < 3500) {
+        return;
+      }
+      if (!force && now - lastSpokenRef.current.at < 1800) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 1.08;
+      window.speechSynthesis.speak(utter);
+      lastSpokenRef.current = { text, at: now };
+    },
+    [voiceEnabled],
+  );
+
+  useEffect(() => {
+    stateRef.current = createInitialTrackerState();
+    lastRepSpokenRef.current = 0;
+    setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
+  }, [exercise]);
+
+  // Load MediaPipe PoseLandmarker with automatic GPU -> CPU fallback
+  useEffect(() => {
+    let cancelled = false;
+    async function init() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm',
+        );
+        const modelAssetPath =
+          'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+
+        let landmarker: PoseLandmarker;
+        try {
+          landmarker = await PoseLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath, delegate: 'GPU' },
+            runningMode: 'VIDEO',
+            numPoses: 1,
+          });
+        } catch {
+          landmarker = await PoseLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath, delegate: 'CPU' },
+            runningMode: 'VIDEO',
+            numPoses: 1,
+          });
+        }
+
+        if (!cancelled) {
+          landmarkerRef.current = landmarker;
+          setModelReady(true);
+        } else {
+          landmarker.close();
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setModelError(
+            err instanceof Error
+              ? `Pose model failed to load (${err.message}). Check internet connection.`
+              : 'Pose model failed to load.',
+          );
+        }
+      }
+    }
+    init();
+    return () => {
+      cancelled = true;
+      landmarkerRef.current?.close();
+    };
+  }, []);
+
+  const stopCamera = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        track.stop();
+      }
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  }, []);
+
+  const drawSkeleton = useCallback(
+    (landmarks: Landmark[], color: string, width: number, height: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      ctx.clearRect(0, 0, width, height);
+
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = color;
+      for (const [aIdx, bIdx] of POSE_CONNECTIONS) {
+        const a = landmarks[aIdx];
+        const b = landmarks[bIdx];
+        if (!a || !b || (a.visibility ?? 1) < 0.35 || (b.visibility ?? 1) < 0.35) continue;
+        ctx.beginPath();
+        ctx.moveTo(a.x * width, a.y * height);
+        ctx.lineTo(b.x * width, b.y * height);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#ffffff';
+      for (let i = 11; i < landmarks.length; i++) {
+        const lm = landmarks[i];
+        if (!lm || (lm.visibility ?? 1) < 0.35) continue;
+        ctx.beginPath();
+        ctx.arc(lm.x * width, lm.y * height, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    },
+    [],
+  );
+
+  const processLoop = useCallback(() => {
+    const video = videoRef.current;
+    const landmarker = landmarkerRef.current;
+    if (!video || !landmarker) return;
+
+    if (video.readyState >= 2 && !video.paused && !video.ended) {
+      // Strictly monotonic integer timestamp required by MediaPipe detectForVideo
+      const ts = Math.max(lastVideoTsRef.current + 1, Math.round(performance.now()));
+      lastVideoTsRef.current = ts;
+
+      try {
+        const result = landmarker.detectForVideo(video, ts);
+        const landmarks = (result.landmarks?.[0] ?? []) as Landmark[];
+        if (landmarks.length >= 29) {
+          const nextEval = evaluateFrame(
+            exercise.biomechProfile,
+            landmarks,
+            stateRef.current,
+            ts,
+          );
+          stateRef.current = nextEval.state;
+          setEvalResult(nextEval);
+
+          drawSkeleton(
+            landmarks,
+            STATUS_HEX[nextEval.statusColor],
+            video.videoWidth || 640,
+            video.videoHeight || 480,
+          );
+
+          if (nextEval.repCount > lastRepSpokenRef.current) {
+            lastRepSpokenRef.current = nextEval.repCount;
+            if (nextEval.faults.length > 0) {
+              speak(`Rep ${nextEval.repCount}. ${nextEval.faults[0]}`, true);
+            } else {
+              speak(`${nextEval.repCount}`, true);
+            }
+          } else if (nextEval.faults.length > 0) {
+            speak(nextEval.faults[0]);
+          }
+        }
+      } catch {
+        // Skip single-frame decode error during seek
+      }
+    }
+    rafRef.current = requestAnimationFrame(processLoop);
+  }, [drawSkeleton, exercise.biomechProfile, speak]);
+
+  const startCamera = useCallback(async () => {
+    setCameraError(null);
+    stopCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.src = '';
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      setCameraActive(true);
+      rafRef.current = requestAnimationFrame(processLoop);
+    } catch (err) {
+      setCameraError(
+        err instanceof Error
+          ? `Camera access denied or unavailable: ${err.message}. Try "Upload Gym Video" mode instead!`
+          : 'Camera unavailable.',
+      );
+    }
+  }, [facingMode, processLoop, stopCamera]);
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+    };
+  }, [stopCamera, videoUrl]);
+
+  const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    stopCamera();
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    setMode('video');
+    stateRef.current = createInitialTrackerState();
+    lastRepSpokenRef.current = 0;
+    const url = URL.createObjectURL(file);
+    setVideoUrl(url);
+  };
+
+  useEffect(() => {
+    if (mode === 'video' && videoUrl && videoRef.current && modelReady) {
+      const vid = videoRef.current;
+      vid.srcObject = null;
+      vid.src = videoUrl;
+      const onPlay = () => {
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+        rafRef.current = requestAnimationFrame(processLoop);
+      };
+      vid.addEventListener('play', onPlay);
+      return () => {
+        vid.removeEventListener('play', onPlay);
+      };
+    }
+  }, [mode, modelReady, processLoop, videoUrl]);
+
+  const resetSet = () => {
+    stateRef.current = createInitialTrackerState();
+    lastRepSpokenRef.current = 0;
+    setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
+    const canvas = canvasRef.current;
+    if (canvas) {
+      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  };
+
+  return (
+    <div className="coach-panel">
+      <div className="coach-header">
+        <div>
+          <span className="pill-badge">AI BIOMECHANICS COACH</span>
+          <h3>{exercise.name}</h3>
+          <p className="muted">
+            Best Camera Angle: <strong>{exercise.recommendedCameraAngle}</strong> &nbsp;•&nbsp; Target Tempo:{' '}
+            <strong>{exercise.tempo}</strong>
+          </p>
+        </div>
+        <div className="coach-actions">
+          <button
+            type="button"
+            className={`icon-btn ${voiceEnabled ? 'active' : ''}`}
+            onClick={() => setVoiceEnabled((v) => !v)}
+            title="Toggle Voice Coach"
+          >
+            {voiceEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            <span>{voiceEnabled ? 'Voice On' : 'Muted'}</span>
+          </button>
+          {onClose && (
+            <button type="button" className="icon-btn" onClick={onClose}>
+              <X size={18} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mode-tabs">
+        <button
+          type="button"
+          className={`tab-btn ${mode === 'camera' ? 'active' : ''}`}
+          onClick={() => {
+            setMode('camera');
+            setVideoUrl(null);
+          }}
+        >
+          <Camera size={16} /> Live Camera
+        </button>
+        <label className={`tab-btn ${mode === 'video' ? 'active' : ''}`} style={{ cursor: 'pointer' }}>
+          <Upload size={16} /> Upload Gym Video
+          <input type="file" accept="video/*" onChange={handleVideoUpload} hidden />
+        </label>
+        {mode === 'camera' && (
+          <button
+            type="button"
+            className="tab-btn"
+            onClick={() => setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))}
+          >
+            <FlipHorizontal size={16} /> {facingMode === 'user' ? 'Front Cam' : 'Rear Cam'}
+          </button>
+        )}
+      </div>
+
+      {modelError && <div className="alert error">{modelError}</div>}
+      {cameraError && <div className="alert warn">{cameraError}</div>}
+
+      <div className="video-stage">
+        <video
+          ref={videoRef}
+          playsInline
+          controls={mode === 'video'}
+          muted={mode === 'camera'}
+          className="coach-video"
+        />
+        <canvas ref={canvasRef} className="coach-canvas" />
+
+        <div className="hud-overlay">
+          <div className="hud-stat">
+            <span className="hud-lbl">REPS</span>
+            <span className="hud-val">{evalResult.repCount}</span>
+          </div>
+          <div className="hud-stat">
+            <span className="hud-lbl">FORM</span>
+            <span className={`hud-val text-${evalResult.statusColor}`}>{evalResult.formScore}%</span>
+          </div>
+          <div className="hud-stat">
+            <span className="hud-lbl">ANGLE</span>
+            <span className="hud-val">{evalResult.primaryAngle}°</span>
+          </div>
+          <div className="hud-stat">
+            <span className="hud-lbl">PHASE</span>
+            <span className="hud-val small">{evalResult.phase.replace('_', ' ').toUpperCase()}</span>
+          </div>
+        </div>
+
+        {!cameraActive && mode === 'camera' && (
+          <div className="stage-placeholder">
+            <Video size={36} />
+            <p>
+              {modelReady
+                ? `Place phone at ${exercise.recommendedCameraAngle} so your full body is visible.`
+                : 'Loading MediaPipe Pose AI model...'}
+            </p>
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={!modelReady}
+              onClick={startCamera}
+            >
+              <Camera size={16} /> Start Live Form Check
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className={`feedback-bar border-${evalResult.statusColor}`}>
+        {evalResult.faults.length === 0 ? (
+          <div className="fb-good">
+            <CheckCircle2 size={18} />
+            <span>
+              Clean mechanics!{' '}
+              {evalResult.eccentricMs > 0
+                ? `Last lowering: ${(evalResult.eccentricMs / 1000).toFixed(1)}s`
+                : 'Keep lowering controlled (2–3s).'}
+            </span>
+          </div>
+        ) : (
+          <div className="fb-warn">
+            <strong>Form Cue:</strong> {evalResult.faults.join(' • ')}
+          </div>
+        )}
+      </div>
+
+      {evalResult.state.repHistory.length > 0 && (
+        <div className="rep-breakdown">
+          {evalResult.state.repHistory.map((r) => (
+            <span key={r.repNumber} className={`rep-pill ${r.clean ? 'clean' : 'fault'}`}>
+              R{r.repNumber}: {(r.eccentricMs / 1000).toFixed(1)}s • {r.minAngle}°–{r.maxAngle}°
+              {!r.clean && ` (${r.faults[0]})`}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="coach-footer">
+        {cameraActive && (
+          <button type="button" className="secondary-btn" onClick={stopCamera}>
+            Stop Camera
+          </button>
+        )}
+        <button type="button" className="secondary-btn" onClick={resetSet}>
+          <RotateCcw size={15} /> Reset Set
+        </button>
+        <button
+          type="button"
+          className="primary-btn"
+          onClick={() => {
+            const faults = Array.from(
+              new Set(evalResult.state.repHistory.flatMap((r) => r.faults)),
+            );
+            onSaveSet(evalResult.repCount || exercise.repMin, evalResult.formScore, faults);
+            resetSet();
+          }}
+        >
+          <CheckCircle2 size={16} /> Save Set ({evalResult.repCount} reps • {evalResult.formScore}%)
+        </button>
+      </div>
+    </div>
+  );
+}

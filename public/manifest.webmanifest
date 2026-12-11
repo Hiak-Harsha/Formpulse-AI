@@ -1,0 +1,9 @@
+{
+  "name": "FormPulse AI — Gym Form & Progression Coach",
+  "short_name": "FormPulse AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0d9488",
+  "description": "Real-time AI camera form checker, tempo coach, and double-progression tracker."
+}
