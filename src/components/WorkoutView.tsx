@@ -371,7 +371,11 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
 
               {cuesOpen && (
                 <div className="cues-drawer">
-                  <ExerciseFormDemo profile={ex.biomechProfile} exerciseName={displayName} />
+                  <ExerciseFormDemo
+                    exerciseId={ex.id}
+                    profile={ex.biomechProfile}
+                    exerciseName={displayName}
+                  />
                   <div className="ex-cues">
                     <p>
                       <strong>How to:</strong> {ex.howTo}

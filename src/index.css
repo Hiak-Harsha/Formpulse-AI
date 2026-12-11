@@ -1,29 +1,29 @@
 :root {
-  /* Monochrome + Electric Cobalt (Apple + Stripe + Raycast + Airbnb) — Zero Green Brand */
-  --bg: #f8fafc;
+  /* Warm Athletic Charcoal + Terracotta Orange (Strava / Nike / Apple / Airbnb) */
+  --bg: #f5f5f4;
   --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --surface-3: #e2e8f0;
-  --border: #e2e8f0;
-  --border-hover: #cbd5e1;
-  --forest: #111827;
+  --surface-2: #f0efed;
+  --surface-3: #e7e5e4;
+  --border: #e5e5e4;
+  --border-hover: #d6d3d1;
+  --forest: #18181b;
   --forest-deep: #09090b;
-  --forest-soft: rgba(37, 99, 235, 0.08);
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --text: #0f172a;
-  --text-2: #475569;
-  --muted: #64748b;
-  --coral: #e11d48;
-  --coral-soft: rgba(225, 29, 72, 0.08);
+  --forest-soft: rgba(234, 88, 12, 0.1);
+  --accent: #ea580c;
+  --accent-hover: #c2410c;
+  --text: #18181b;
+  --text-2: #52525b;
+  --muted: #71717a;
+  --coral: #ea580c;
+  --coral-soft: rgba(234, 88, 12, 0.1);
   --good: #16a34a;
   --good-soft: rgba(22, 163, 74, 0.09);
   --amber: #d97706;
   --amber-soft: rgba(217, 119, 6, 0.1);
   --red: #dc2626;
   --red-soft: rgba(220, 38, 38, 0.1);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.04);
-  --shadow-lift: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 4px 12px rgba(24, 24, 27, 0.04);
+  --shadow-lift: 0 8px 24px rgba(24, 24, 27, 0.08), 0 2px 6px rgba(24, 24, 27, 0.04);
 }
 
 * {
@@ -182,8 +182,8 @@ body {
 }
 
 .day-header-card {
-  background: radial-gradient(circle at 92% 12%, rgba(37, 99, 235, 0.24), transparent 48%),
-              linear-gradient(145deg, #111827 0%, #09090b 100%);
+  background: radial-gradient(circle at 92% 12%, rgba(234, 88, 12, 0.28), transparent 48%),
+              linear-gradient(145deg, #18181b 0%, #09090b 100%);
   color: #ffffff;
   border-radius: 18px;
   padding: 20px 22px;
@@ -200,7 +200,7 @@ body {
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #93c5fd;
+  color: #fdba74;
   margin-bottom: 4px;
 }
 
@@ -1176,7 +1176,7 @@ textarea:focus-visible {
 
 .session-progress-fill {
   height: 100%;
-  background: #3b82f6;
+  background: #f97316;
   border-radius: 999px;
   transition: width 0.25s ease;
 }
@@ -1278,6 +1278,69 @@ textarea:focus-visible {
   max-height: 260px;
   object-fit: contain;
   border-radius: 6px;
+}
+
+.photo-demo-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.photo-demo-stage img {
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.sidebyside-stage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sidebyside-stage > div {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  text-align: center;
+}
+
+.sidebyside-stage img {
+  width: 100%;
+  max-height: 190px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.sidebyside-stage span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.yt-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  background: var(--forest-soft);
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+
+.yt-link-btn:hover {
+  text-decoration: underline;
 }
 
 .svg-demo-cue {

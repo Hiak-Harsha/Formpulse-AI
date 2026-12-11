@@ -382,7 +382,11 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
       {showDemo && (
         <div style={{ marginBottom: '12px' }}>
-          <ExerciseFormDemo profile={exercise.biomechProfile} exerciseName={exercise.name} />
+          <ExerciseFormDemo
+            exerciseId={exercise.id}
+            profile={exercise.biomechProfile}
+            exerciseName={exercise.name}
+          />
         </div>
       )}
 
