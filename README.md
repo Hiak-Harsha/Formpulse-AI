@@ -1,32 +1,23 @@
-# React + TypeScript + Vite
+# FormPulse AI
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+AI-powered workout tracker, real-time camera form coach, and progressive overload planner.
 
-Currently, two official plugins are available:
+## Features
+- **AI Camera & Video Form Coach:** On-device MediaPipe Pose tracking with rep counting, tempo/depth checks, voice cues, and video upload support.
+- **Dynamic Routine Engine:** Pre-loaded 4-Day Upper/Lower routine plus `.txt`, `.md`, `.csv`, or `.json` routine upload with automatic exercise mapping.
+- **Exercise Form Guides:** 1-to-1 reference diagrams, continuous multi-view motion scrubber, real start/peak photos, and 1-tap alternatives.
+- **Double-Progression & Analytics:** Form-gated weight increments, `<6h` sleep autoregulation, rest timer presets, 7-day rolling weight average, and weekly fractional volume tracking.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Quick Start
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Build & Test
+
+```bash
+npm test
+npm run build
+```
