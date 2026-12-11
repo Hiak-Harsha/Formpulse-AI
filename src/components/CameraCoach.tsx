@@ -45,7 +45,7 @@ const POSE_CONNECTIONS: [number, number][] = [
 ];
 
 const STATUS_HEX: Record<'teal' | 'amber' | 'red', string> = {
-  teal: '#10b981',
+  teal: '#3b82f6',
   amber: '#f59e0b',
   red: '#ef4444',
 };

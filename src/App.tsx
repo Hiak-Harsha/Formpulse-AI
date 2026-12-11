@@ -4,7 +4,7 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { CameraCoach } from './components/CameraCoach';
 import { RoutineManagerModal } from './components/RoutineManagerModal';
 import { WorkoutView } from './components/WorkoutView';
-import { compute7DayAverage, type BodyMetricEntry, type WorkoutSessionLog } from './engine/progression';
+import type { BodyMetricEntry, WorkoutSessionLog } from './engine/progression';
 import { DEFAULT_ROUTINE, type RoutineProgram } from './engine/routineParser';
 
 const LOGS_KEY = 'formpulse_workout_logs_v1';
@@ -85,71 +85,10 @@ export function App() {
   };
 
   const quickExercise = allExercises.find((e) => e.id === quickExId) ?? allExercises[0];
-  const avgWeight = compute7DayAverage(metrics);
 
   return (
-    <div className="dashboard-layout">
-      <aside className="sidebar" aria-label="Primary navigation">
-        <div className="sidebar-brand">
-          <div className="brand-mark">
-            <div className="brand-dot" />
-          </div>
-          <div>
-            <h1>FormPulse AI</h1>
-            <span>Athletic Performance OS</span>
-          </div>
-        </div>
-
-        <div className="sidebar-routine-card">
-          <span className="sidebar-lbl">ACTIVE ROUTINE</span>
-          <strong>{activeRoutine.name}</strong>
-          <button
-            type="button"
-            className="sidebar-switch-btn"
-            onClick={() => setShowRoutineModal(true)}
-          >
-            <FolderSync size={14} /> Switch / Upload Plan
-          </button>
-        </div>
-
-        <nav className="sidebar-nav">
-          <button
-            type="button"
-            className={`side-nav-item nav-indigo ${tab === 'workout' ? 'active' : ''}`}
-            onClick={() => setTab('workout')}
-          >
-            <Dumbbell size={17} /> <span>Workout Dashboard</span>
-          </button>
-          <button
-            type="button"
-            className={`side-nav-item nav-rose ${tab === 'camera' ? 'active' : ''}`}
-            onClick={() => setTab('camera')}
-          >
-            <Camera size={17} /> <span>AI Camera Coach</span>
-          </button>
-          <button
-            type="button"
-            className={`side-nav-item nav-sky ${tab === 'analytics' ? 'active' : ''}`}
-            onClick={() => setTab('analytics')}
-          >
-            <Activity size={17} /> <span>Progress &amp; 6-Pack</span>
-          </button>
-        </nav>
-
-        <div className="sidebar-footer-stats">
-          <div>
-            <span className="sidebar-lbl">7-DAY AVG</span>
-            <strong>{avgWeight !== null ? `${avgWeight} kg` : '61.5 kg'}</strong>
-          </div>
-          <div>
-            <span className="sidebar-lbl">SESSIONS</span>
-            <strong>{logs.length}</strong>
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Header */}
-      <header className="mobile-top-bar">
+    <div className="app-shell">
+      <header className="top-nav">
         <div className="brand">
           <div className="brand-mark">
             <div className="brand-dot" />
@@ -159,13 +98,37 @@ export function App() {
             <span>{activeRoutine.name}</span>
           </div>
         </div>
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={() => setShowRoutineModal(true)}
-        >
-          <FolderSync size={15} /> Routines
-        </button>
+        <nav className="nav-tabs">
+          <button
+            type="button"
+            className="routine-switch-btn"
+            onClick={() => setShowRoutineModal(true)}
+            title="Upload or Switch Routine"
+          >
+            <FolderSync size={15} /> Routines
+          </button>
+          <button
+            type="button"
+            className={tab === 'workout' ? 'active' : ''}
+            onClick={() => setTab('workout')}
+          >
+            <Dumbbell size={16} /> Workout
+          </button>
+          <button
+            type="button"
+            className={tab === 'camera' ? 'active' : ''}
+            onClick={() => setTab('camera')}
+          >
+            <Camera size={16} /> Camera Coach
+          </button>
+          <button
+            type="button"
+            className={tab === 'analytics' ? 'active' : ''}
+            onClick={() => setTab('analytics')}
+          >
+            <Activity size={16} /> Progress
+          </button>
+        </nav>
       </header>
 
       {showRoutineModal && (
@@ -182,7 +145,7 @@ export function App() {
         />
       )}
 
-      <main className="dashboard-main">
+      <main className="main-content">
         {tab === 'workout' && (
           <WorkoutView
             routine={activeRoutine}
@@ -254,34 +217,6 @@ export function App() {
           />
         )}
       </main>
-
-      {/* Mobile Bottom Nav */}
-      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
-        <button
-          type="button"
-          className={tab === 'workout' ? 'active' : ''}
-          onClick={() => setTab('workout')}
-        >
-          <Dumbbell size={18} />
-          <span>Workout</span>
-        </button>
-        <button
-          type="button"
-          className={tab === 'camera' ? 'active' : ''}
-          onClick={() => setTab('camera')}
-        >
-          <Camera size={18} />
-          <span>AI Coach</span>
-        </button>
-        <button
-          type="button"
-          className={tab === 'analytics' ? 'active' : ''}
-          onClick={() => setTab('analytics')}
-        >
-          <Activity size={18} />
-          <span>Progress</span>
-        </button>
-      </nav>
     </div>
   );
 }
