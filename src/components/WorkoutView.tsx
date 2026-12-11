@@ -1,9 +1,8 @@
 import {
+  BookOpen,
   Camera,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Minus,
   Moon,
   Plus,
@@ -334,13 +333,25 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="camera-btn"
-                  onClick={() => setCoachExercise(ex)}
-                >
-                  <Camera size={15} /> AI Form Check
-                </button>
+                <div className="ex-action-btns">
+                  <button
+                    type="button"
+                    className={`ref-btn ${cuesOpen ? 'active' : ''}`}
+                    aria-expanded={cuesOpen}
+                    onClick={() =>
+                      setExpandedCues((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }))
+                    }
+                  >
+                    <BookOpen size={14} /> {cuesOpen ? 'Hide Guide' : 'Form & Ref'}
+                  </button>
+                  <button
+                    type="button"
+                    className="camera-btn"
+                    onClick={() => setCoachExercise(ex)}
+                  >
+                    <Camera size={15} /> AI Form Check
+                  </button>
+                </div>
               </div>
 
               <div className="ex-meta">
@@ -356,18 +367,6 @@ export function WorkoutView({ routine, logs, onSaveSession }: WorkoutViewProps) 
                 <strong>{rec.headline}</strong>
                 <span>{rec.detail}</span>
               </div>
-
-              <button
-                type="button"
-                className="cues-toggle"
-                aria-expanded={cuesOpen}
-                onClick={() =>
-                  setExpandedCues((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }))
-                }
-              >
-                <span>Form Demo, Cues &amp; Alternatives</span>
-                {cuesOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-              </button>
 
               {cuesOpen && (
                 <div className="cues-drawer">
