@@ -9,35 +9,37 @@ interface ExerciseFormDemoProps {
   exerciseName: string;
 }
 
+const BASE = import.meta.env.BASE_URL;
+
 const SINGLE_DIAGRAM_BY_ID: Record<string, { file: string; label: string }> = {
-  ua_flat_press: { file: '/diagrams/single/flat_press.jpg', label: 'Flat Chest Press — 45° Elbow Tuck' },
-  ua_csr: { file: '/diagrams/single/chest_supported_row.jpg', label: 'Chest-Supported Row — 45° Elbows' },
-  ua_incline_db: { file: '/diagrams/single/incline_press.jpg', label: '30° Incline DB Press — Wide Bottom Stretch' },
-  ua_neutral_pulldown: { file: '/diagrams/single/lat_pulldown.jpg', label: 'Lat Pulldown — 10–15° Lean, Depressed Shoulders' },
-  ua_lat_raise: { file: '/diagrams/single/lateral_raise.jpg', label: 'Cable Lateral Raise — Scapular Plane' },
-  ua_oh_triceps: { file: '/diagrams/single/overhead_triceps.jpg', label: 'Overhead Triceps Extension — Arms Beside Ears' },
-  ua_incline_curl: { file: '/diagrams/single/incline_curl.jpg', label: 'Incline DB Curl — Arms Behind Torso' },
-  la_squat: { file: '/diagrams/single/squat.jpg', label: 'High-Bar Back Squat — Below Parallel' },
-  la_bss: { file: '/diagrams/single/split_squat.jpg', label: 'Bulgarian Split Squat — 15° Lean' },
-  la_leg_curl: { file: '/diagrams/single/leg_curl.jpg', label: 'Seated Leg Curl — Pad Behind Heels' },
-  la_leg_ext: { file: '/diagrams/single/leg_extension.jpg', label: 'Seated Leg Extension — Knee at Pivot' },
-  la_calf: { file: '/diagrams/single/calf_raise.jpg', label: 'Standing Calf Raise — Deep Heel Drop' },
-  la_abs: { file: '/diagrams/single/hanging_leg_raise.jpg', label: 'Hanging Leg Raise — Curl Tailbone to Ribs' },
-  ub_incline_db: { file: '/diagrams/single/incline_press.jpg', label: '30° Incline DB Press — Wide Bottom Stretch' },
-  ub_wide_pulldown: { file: '/diagrams/single/lat_pulldown.jpg', label: 'Wide Lat Pulldown — Bar to Upper Chest' },
-  ub_cable_flye: { file: '/diagrams/single/cable_flye.jpg', label: 'Seated Cable Flye — Mid-Chest Pulleys' },
-  ub_cable_row: { file: '/diagrams/single/cable_row.jpg', label: 'Seated Cable Row — Upright Torso' },
-  ub_lat_raise: { file: '/diagrams/single/lateral_raise.jpg', label: 'Lateral Raise — Scapular Plane' },
-  ub_face_pull: { file: '/diagrams/single/face_pull.jpg', label: 'Face Pull — Rope to Forehead, Thumbs Back' },
-  ub_curl: { file: '/diagrams/single/incline_curl.jpg', label: 'Curl Mechanics — Elbows Pinned' },
-  ub_oh_triceps: { file: '/diagrams/single/overhead_triceps.jpg', label: 'Overhead Triceps Extension — Deep Flexion' },
-  lb_rdl: { file: '/diagrams/single/rdl.jpg', label: 'Romanian Deadlift — 15° Knee, Hips Back' },
-  lb_hack_press: { file: '/diagrams/single/squat.jpg', label: 'Hack Squat / Leg Press — Full Depth' },
-  lb_leg_ext: { file: '/diagrams/single/leg_extension.jpg', label: 'Seated Leg Extension — Full Lockout' },
-  lb_leg_curl: { file: '/diagrams/single/leg_curl.jpg', label: 'Seated Leg Curl — Full Straight-Leg Stretch' },
-  lb_calf: { file: '/diagrams/single/calf_raise.jpg', label: 'Standing Calf Raise — 1–2s Bottom Pause' },
-  lb_cable_crunch: { file: '/diagrams/single/cable_crunch.jpg', label: 'Cable Crunch — Hips Locked Above Knees' },
-  sat_woodchopper: { file: '/diagrams/single/cable_crunch.jpg', label: 'Core & Oblique Control' },
+  ua_flat_press: { file: `${BASE}diagrams/single/flat_press.jpg`, label: 'Flat Chest Press — 45° Elbow Tuck' },
+  ua_csr: { file: `${BASE}diagrams/single/chest_supported_row.jpg`, label: 'Chest-Supported Row — 45° Elbows' },
+  ua_incline_db: { file: `${BASE}diagrams/single/incline_press.jpg`, label: '30° Incline DB Press — Wide Bottom Stretch' },
+  ua_neutral_pulldown: { file: `${BASE}diagrams/single/lat_pulldown.jpg`, label: 'Lat Pulldown — 10–15° Lean, Depressed Shoulders' },
+  ua_lat_raise: { file: `${BASE}diagrams/single/lateral_raise.jpg`, label: 'Cable Lateral Raise — Scapular Plane' },
+  ua_oh_triceps: { file: `${BASE}diagrams/single/overhead_triceps.jpg`, label: 'Overhead Triceps Extension — Arms Beside Ears' },
+  ua_incline_curl: { file: `${BASE}diagrams/single/incline_curl.jpg`, label: 'Incline DB Curl — Arms Behind Torso' },
+  la_squat: { file: `${BASE}diagrams/single/squat.jpg`, label: 'High-Bar Back Squat — Below Parallel' },
+  la_bss: { file: `${BASE}diagrams/single/split_squat.jpg`, label: 'Bulgarian Split Squat — 15° Lean' },
+  la_leg_curl: { file: `${BASE}diagrams/single/leg_curl.jpg`, label: 'Seated Leg Curl — Pad Behind Heels' },
+  la_leg_ext: { file: `${BASE}diagrams/single/leg_extension.jpg`, label: 'Seated Leg Extension — Knee at Pivot' },
+  la_calf: { file: `${BASE}diagrams/single/calf_raise.jpg`, label: 'Standing Calf Raise — Deep Heel Drop' },
+  la_abs: { file: `${BASE}diagrams/single/hanging_leg_raise.jpg`, label: 'Hanging Leg Raise — Curl Tailbone to Ribs' },
+  ub_incline_db: { file: `${BASE}diagrams/single/incline_press.jpg`, label: '30° Incline DB Press — Wide Bottom Stretch' },
+  ub_wide_pulldown: { file: `${BASE}diagrams/single/lat_pulldown.jpg`, label: 'Wide Lat Pulldown — Bar to Upper Chest' },
+  ub_cable_flye: { file: `${BASE}diagrams/single/cable_flye.jpg`, label: 'Seated Cable Flye — Mid-Chest Pulleys' },
+  ub_cable_row: { file: `${BASE}diagrams/single/cable_row.jpg`, label: 'Seated Cable Row — Upright Torso' },
+  ub_lat_raise: { file: `${BASE}diagrams/single/lateral_raise.jpg`, label: 'Lateral Raise — Scapular Plane' },
+  ub_face_pull: { file: `${BASE}diagrams/single/face_pull.jpg`, label: 'Face Pull — Rope to Forehead, Thumbs Back' },
+  ub_curl: { file: `${BASE}diagrams/single/incline_curl.jpg`, label: 'Curl Mechanics — Elbows Pinned' },
+  ub_oh_triceps: { file: `${BASE}diagrams/single/overhead_triceps.jpg`, label: 'Overhead Triceps Extension — Deep Flexion' },
+  lb_rdl: { file: `${BASE}diagrams/single/rdl.jpg`, label: 'Romanian Deadlift — 15° Knee, Hips Back' },
+  lb_hack_press: { file: `${BASE}diagrams/single/squat.jpg`, label: 'Hack Squat / Leg Press — Full Depth' },
+  lb_leg_ext: { file: `${BASE}diagrams/single/leg_extension.jpg`, label: 'Seated Leg Extension — Full Lockout' },
+  lb_leg_curl: { file: `${BASE}diagrams/single/leg_curl.jpg`, label: 'Seated Leg Curl — Full Straight-Leg Stretch' },
+  lb_calf: { file: `${BASE}diagrams/single/calf_raise.jpg`, label: 'Standing Calf Raise — 1–2s Bottom Pause' },
+  lb_cable_crunch: { file: `${BASE}diagrams/single/cable_crunch.jpg`, label: 'Cable Crunch — Hips Locked Above Knees' },
+  sat_woodchopper: { file: `${BASE}diagrams/single/cable_crunch.jpg`, label: 'Core & Oblique Control' },
 };
 
 function resolveSingleDiagram(
@@ -47,36 +49,36 @@ function resolveSingleDiagram(
 ): { file: string; label: string } {
   const lower = exerciseName.toLowerCase();
   if (lower.includes('fly') || lower.includes('pec deck')) {
-    return { file: '/diagrams/single/cable_flye.jpg', label: `${exerciseName} — Reference Mechanics` };
+    return { file: `${BASE}diagrams/single/cable_flye.jpg`, label: `${exerciseName} — Reference Mechanics` };
   }
   if (lower.includes('incline') && lower.includes('press')) {
-    return { file: '/diagrams/single/incline_press.jpg', label: `${exerciseName} — 30° Incline Mechanics` };
+    return { file: `${BASE}diagrams/single/incline_press.jpg`, label: `${exerciseName} — 30° Incline Mechanics` };
   }
   if (lower.includes('face pull') || lower.includes('reverse pec') || lower.includes('rear delt')) {
-    return { file: '/diagrams/single/face_pull.jpg', label: `${exerciseName} — Rear Delt Mechanics` };
+    return { file: `${BASE}diagrams/single/face_pull.jpg`, label: `${exerciseName} — Rear Delt Mechanics` };
   }
   if (lower.includes('split squat') || lower.includes('lunge') || lower.includes('step')) {
-    return { file: '/diagrams/single/split_squat.jpg', label: `${exerciseName} — Unilateral Mechanics` };
+    return { file: `${BASE}diagrams/single/split_squat.jpg`, label: `${exerciseName} — Unilateral Mechanics` };
   }
   if (lower.includes('cable crunch') || lower.includes('ab wheel')) {
-    return { file: '/diagrams/single/cable_crunch.jpg', label: `${exerciseName} — Spinal Flexion` };
+    return { file: `${BASE}diagrams/single/cable_crunch.jpg`, label: `${exerciseName} — Spinal Flexion` };
   }
 
   if (SINGLE_DIAGRAM_BY_ID[exerciseId]) return SINGLE_DIAGRAM_BY_ID[exerciseId];
 
   const fallback: Record<BiomechProfile, { file: string; label: string }> = {
-    press: { file: '/diagrams/single/flat_press.jpg', label: 'Pressing Mechanics' },
-    row: { file: '/diagrams/single/chest_supported_row.jpg', label: 'Rowing Mechanics' },
-    pulldown: { file: '/diagrams/single/lat_pulldown.jpg', label: 'Vertical Pull Mechanics' },
-    lateral_raise: { file: '/diagrams/single/lateral_raise.jpg', label: 'Lateral Raise Mechanics' },
-    curl: { file: '/diagrams/single/incline_curl.jpg', label: 'Biceps Curl Mechanics' },
-    triceps_overhead: { file: '/diagrams/single/overhead_triceps.jpg', label: 'Overhead Triceps Mechanics' },
-    squat: { file: '/diagrams/single/squat.jpg', label: 'Squat Depth Mechanics' },
-    leg_extension: { file: '/diagrams/single/leg_extension.jpg', label: 'Leg Extension Mechanics' },
-    rdl: { file: '/diagrams/single/rdl.jpg', label: 'Hip Hinge Mechanics' },
-    leg_curl: { file: '/diagrams/single/leg_curl.jpg', label: 'Leg Curl Mechanics' },
-    calf_raise: { file: '/diagrams/single/calf_raise.jpg', label: 'Calf Raise Stretch Mechanics' },
-    abs_flexion: { file: '/diagrams/single/hanging_leg_raise.jpg', label: 'Core Flexion Mechanics' },
+    press: { file: `${BASE}diagrams/single/flat_press.jpg`, label: 'Pressing Mechanics' },
+    row: { file: `${BASE}diagrams/single/chest_supported_row.jpg`, label: 'Rowing Mechanics' },
+    pulldown: { file: `${BASE}diagrams/single/lat_pulldown.jpg`, label: 'Vertical Pull Mechanics' },
+    lateral_raise: { file: `${BASE}diagrams/single/lateral_raise.jpg`, label: 'Lateral Raise Mechanics' },
+    curl: { file: `${BASE}diagrams/single/incline_curl.jpg`, label: 'Biceps Curl Mechanics' },
+    triceps_overhead: { file: `${BASE}diagrams/single/overhead_triceps.jpg`, label: 'Overhead Triceps Mechanics' },
+    squat: { file: `${BASE}diagrams/single/squat.jpg`, label: 'Squat Depth Mechanics' },
+    leg_extension: { file: `${BASE}diagrams/single/leg_extension.jpg`, label: 'Leg Extension Mechanics' },
+    rdl: { file: `${BASE}diagrams/single/rdl.jpg`, label: 'Hip Hinge Mechanics' },
+    leg_curl: { file: `${BASE}diagrams/single/leg_curl.jpg`, label: 'Leg Curl Mechanics' },
+    calf_raise: { file: `${BASE}diagrams/single/calf_raise.jpg`, label: 'Calf Raise Stretch Mechanics' },
+    abs_flexion: { file: `${BASE}diagrams/single/hanging_leg_raise.jpg`, label: 'Core Flexion Mechanics' },
   };
   return fallback[profile];
 }
