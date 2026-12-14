@@ -6,7 +6,10 @@ export interface MotionWindow {
   hipAngles: number[];
   elbowAngles: number[];
   shoulderAbductionAngles: number[];
-  wristAboveShoulderCount: number;
+  wristAboveHeadCount: number; // wrist.y < nose.y (true overhead like pulldown/OH tricep)
+  wristAboveShoulderCount: number; // wrist.y < shoulder.y (presses & pulldowns, NOT rows)
+  elbowAboveShoulderCount: number; // elbow.y < shoulder.y - 0.05*torso
+  elbowBelowShoulderCount: number; // elbow.y > shoulder.y + 0.05*torso
   wristBelowHipCount: number;
   horizontalTorsoCount: number;
   frameCount: number;
@@ -25,7 +28,10 @@ export function createMotionWindow(): MotionWindow {
     hipAngles: [],
     elbowAngles: [],
     shoulderAbductionAngles: [],
+    wristAboveHeadCount: 0,
     wristAboveShoulderCount: 0,
+    elbowAboveShoulderCount: 0,
+    elbowBelowShoulderCount: 0,
     wristBelowHipCount: 0,
     horizontalTorsoCount: 0,
     frameCount: 0,
@@ -49,6 +55,7 @@ export function pushMotionSample(
   );
   const left = leftVis >= rightVis;
 
+  const nose = landmarks[0];
   const sh = landmarks[left ? 11 : 12];
   const el = landmarks[left ? 13 : 14];
   const wr = landmarks[left ? 15 : 16];
@@ -64,8 +71,11 @@ export function pushMotionSample(
   const shAbdAng = calculateAngle(hip, sh, el, aspectRatio);
 
   const torsoLen = Math.max(0.1, Math.hypot((hip.x - sh.x) * aspectRatio, hip.y - sh.y));
-  const isHorizontalTorso = Math.abs(hip.y - sh.y) / torsoLen < 0.45;
-  const isWristAboveShoulder = wr.y < sh.y - 0.02;
+  const isHorizontalTorso = Math.abs(hip.y - sh.y) / torsoLen < 0.42;
+  const isWristAboveHead = nose ? wr.y < nose.y - 0.04 * torsoLen : wr.y < sh.y - 0.35 * torsoLen;
+  const isWristAboveShoulder = wr.y < sh.y;
+  const isElbowAboveShoulder = el.y < sh.y - 0.05 * torsoLen;
+  const isElbowBelowShoulder = el.y > sh.y + 0.05 * torsoLen;
   const isWristBelowHip = wr.y > hip.y - 0.04;
 
   win.kneeAngles.push(kneeAng);
@@ -73,7 +83,10 @@ export function pushMotionSample(
   win.elbowAngles.push(elbowAng);
   win.shoulderAbductionAngles.push(shAbdAng);
   if (isHorizontalTorso) win.horizontalTorsoCount += 1;
+  if (isWristAboveHead) win.wristAboveHeadCount += 1;
   if (isWristAboveShoulder) win.wristAboveShoulderCount += 1;
+  if (isElbowAboveShoulder) win.elbowAboveShoulderCount += 1;
+  if (isElbowBelowShoulder) win.elbowBelowShoulderCount += 1;
   if (isWristBelowHip) win.wristBelowHipCount += 1;
   win.frameCount += 1;
 
@@ -101,7 +114,7 @@ function avg(arr: number[]): number {
 const PROFILE_LABELS: Record<BiomechProfile, string> = {
   squat: 'Squat / Split Squat',
   rdl: 'Romanian Deadlift (RDL)',
-  press: 'Chest / Bench Press',
+  press: 'Chest / Incline Press',
   row: 'Row',
   pulldown: 'Lat Pulldown',
   lateral_raise: 'Lateral Raise',
@@ -114,8 +127,9 @@ const PROFILE_LABELS: Record<BiomechProfile, string> = {
 };
 
 /**
- * Scored multi-feature classifier across all exercise profiles.
- * Avoids brittle single-threshold cutoffs by scoring each movement pattern holistically.
+ * Normalized Pose-Embedding Prototype Classifier (inspired by MediaPipe FullBodyPoseEmbedder + k-NN).
+ * Separates Press vs Lat Pulldown vs Curl vs Lateral Raise vs Squat vs RDL using
+ * torso-normalized elbow/wrist height relative to nose/shoulder + joint ROMs.
  */
 export function classifyExercisePattern(win: MotionWindow): ExerciseClassification | null {
   if (win.frameCount < 15) return null;
@@ -125,11 +139,16 @@ export function classifyExercisePattern(win: MotionWindow): ExerciseClassificati
   const elbowR = rom(win.elbowAngles);
   const shAbdR = rom(win.shoulderAbductionAngles);
 
-  if (Math.max(kneeR, hipR, elbowR, shAbdR) < 20) return null;
+  if (Math.max(kneeR, hipR, elbowR, shAbdR) < 18) return null;
 
-  const horizRatio = win.horizontalTorsoCount / win.frameCount;
-  const overheadRatio = win.wristAboveShoulderCount / win.frameCount;
-  const belowHipRatio = win.wristBelowHipCount / win.frameCount;
+  const n = win.frameCount;
+  const horizFrac = win.horizontalTorsoCount / n;
+  const wristAboveHeadFrac = win.wristAboveHeadCount / n;
+  const wristAboveShFrac = win.wristAboveShoulderCount / n;
+  const elbowAboveShFrac = win.elbowAboveShoulderCount / n;
+  const elbowBelowShFrac = win.elbowBelowShoulderCount / n;
+  const belowHipFrac = win.wristBelowHipCount / n;
+
   const avgKnee = avg(win.kneeAngles);
   const avgHip = avg(win.hipAngles);
   const avgElbow = avg(win.elbowAngles);
@@ -151,68 +170,74 @@ export function classifyExercisePattern(win: MotionWindow): ExerciseClassificati
     abs_flexion: 0,
   };
 
-  // Squat: both knee & hip flex significantly, torso upright-ish
+  // Lower Body
   scores.squat =
-    (kneeR >= 35 ? 40 : kneeR) +
+    (kneeR >= 35 ? 45 : kneeR) +
     (hipR >= 25 ? 30 : hipR * 0.8) +
-    (horizRatio < 0.5 ? 20 : 0) -
+    (horizFrac < 0.5 ? 20 : 0) -
     (elbowR > 45 && kneeR < 25 ? 30 : 0);
 
-  // RDL: hip hinges strongly while knees stay relatively fixed (>135 deg)
   scores.rdl =
     (hipR >= 25 ? 45 : hipR) +
     (kneeR < 26 ? 30 : Math.max(0, 30 - (kneeR - 26))) +
-    (belowHipRatio > 0.5 ? 20 : 0) +
+    (belowHipFrac > 0.45 ? 20 : 0) +
     (avgKnee > 140 ? 10 : 0);
 
-  // Leg Extension / Seated Leg Curl: hip fixed (~85-115 deg), knee moves strongly
   if (hipR < 22 && kneeR >= 30 && avgHip < 130) {
-    if (maxKnee > 150 && minKnee >= 75) {
-      scores.leg_extension = 85;
-    } else {
-      scores.leg_curl = 85;
-    }
+    if (maxKnee > 150 && minKnee >= 75) scores.leg_extension = 88;
+    else scores.leg_curl = 88;
   }
 
-  // Bench / Chest Press: horizontal torso + strong elbow flexion/extension
+  // Chest / Incline Press:
+  // Either horizontal torso OR reclined front view where elbows stay mostly BELOW shoulders (elbowBelowShFrac > 0.5)
+  // and wrists rise above shoulder level (wristAboveShFrac >= 0.4) without going high overhead like pulldown.
   scores.press =
-    (horizRatio > 0.45 ? 45 : horizRatio * 60) +
-    (elbowR >= 30 ? 40 : elbowR) +
-    (kneeR < 20 ? 10 : 0);
+    (elbowR >= 25 || shAbdR >= 20 ? 35 : 0) +
+    (horizFrac > 0.45
+      ? 42
+      : elbowBelowShFrac >= 0.5 && wristAboveShFrac >= 0.4 && wristAboveHeadFrac < 0.35
+        ? 48
+        : 0) +
+    (kneeR < 20 ? 15 : 0);
 
-  // Lateral Raise: shoulder abducts strongly while elbows stay mostly straight (>130 deg)
-  scores.lateral_raise =
-    (shAbdR >= 30 ? 45 : shAbdR) +
-    (avgElbow > 130 && elbowR < 28 ? 40 : 0) +
-    (kneeR < 18 ? 10 : 0);
+  // Lat Pulldown:
+  // Wrists go ABOVE head/nose (wristAboveHeadFrac >= 0.35) AND elbows rise above shoulders at top
+  scores.pulldown =
+    (elbowR >= 30 ? 30 : elbowR * 0.7) +
+    (shAbdR >= 25 ? 25 : shAbdR * 0.8) +
+    (wristAboveHeadFrac >= 0.35 ? 35 : 0) +
+    (elbowAboveShFrac >= 0.2 ? 15 : 0);
 
-  // Biceps Curl: elbow flexes strongly, shoulder abduction stays low, hands stay below shoulders
-  scores.curl =
-    (elbowR >= 40 ? 45 : elbowR * 0.9) +
-    (shAbdR < 26 ? 30 : Math.max(0, 30 - (shAbdR - 26))) +
-    (overheadRatio < 0.25 ? 20 : 0) +
-    (horizRatio < 0.35 ? 10 : 0);
-
-  // Overhead Triceps Extension: elbow flexes strongly with hands/elbows overhead
+  // Overhead Triceps Extension:
+  // Elbows stay HIGH above shoulders (elbowAboveShFrac >= 0.5) while shoulder abduction stays narrow
   scores.triceps_overhead =
     (elbowR >= 35 ? 40 : elbowR * 0.8) +
-    (overheadRatio >= 0.45 ? 40 : overheadRatio * 60) +
+    (elbowAboveShFrac >= 0.45 ? 45 : 0) +
     (shAbdR < 35 ? 15 : 0);
 
-  // Lat Pulldown: overhead reach + both elbow & shoulder abduction move
-  scores.pulldown =
-    (elbowR >= 35 ? 35 : elbowR * 0.7) +
-    (shAbdR >= 25 ? 30 : shAbdR * 0.8) +
-    (overheadRatio >= 0.3 ? 30 : overheadRatio * 50);
+  // Lateral Raise:
+  // Shoulder abducts strongly while elbows stay mostly straight (avgElbow > 125)
+  scores.lateral_raise =
+    (shAbdR >= 30 ? 48 : shAbdR) +
+    (avgElbow > 125 && elbowR < 28 ? 42 : 0) +
+    (kneeR < 18 ? 10 : 0);
 
-  // Row: horizontal pull with elbow + shoulder movement, hands not overhead
+  // Biceps Curl:
+  // Elbow flexes strongly, elbows stay BELOW shoulders, shoulder abduction stays small (< 24 deg)
+  scores.curl =
+    (elbowR >= 38 ? 45 : elbowR * 0.9) +
+    (shAbdR < 24 ? 35 : Math.max(0, 35 - (shAbdR - 24) * 1.5)) +
+    (elbowBelowShFrac >= 0.6 ? 15 : 0) +
+    (wristAboveHeadFrac < 0.1 ? 10 : 0);
+
+  // Row:
+  // Elbow & shoulder move, elbows below shoulders, wrists stay below shoulder level (chest/ribs)
   scores.row =
     (elbowR >= 28 ? 35 : elbowR * 0.8) +
-    (shAbdR >= 20 ? 30 : shAbdR * 0.8) +
-    (overheadRatio < 0.2 ? 20 : 0) +
+    (shAbdR >= 20 ? 25 : shAbdR * 0.8) +
+    (wristAboveShFrac < 0.3 && wristAboveHeadFrac < 0.1 && elbowBelowShFrac >= 0.5 ? 28 : 0) +
     (kneeR < 20 ? 10 : 0);
 
-  // Abs Flexion: torso/hip flexes while knees & elbows stay relatively steady
   scores.abs_flexion =
     (hipR >= 22 ? 35 : hipR) +
     (kneeR < 20 && elbowR < 25 ? 35 : 0);
@@ -223,7 +248,7 @@ export function classifyExercisePattern(win: MotionWindow): ExerciseClassificati
   const [bestProf, bestScore] = ranked[0];
   const [secondProf, secondScore] = ranked[1];
 
-  if (bestScore < 55) return null;
+  if (bestScore < 52) return null;
 
   const confidence = Math.min(98, Math.max(55, Math.round(bestScore)));
   return {
@@ -231,7 +256,7 @@ export function classifyExercisePattern(win: MotionWindow): ExerciseClassificati
     label: PROFILE_LABELS[bestProf],
     confidence,
     runnerUp:
-      secondScore >= 40
+      secondScore >= 45
         ? {
             profile: secondProf,
             label: PROFILE_LABELS[secondProf],
@@ -239,17 +264,4 @@ export function classifyExercisePattern(win: MotionWindow): ExerciseClassificati
           }
         : undefined,
   };
-}
-
-const LOWER_PROFILES = new Set<BiomechProfile>(['squat', 'rdl', 'leg_extension', 'leg_curl', 'calf_raise']);
-
-/**
- * Only warns if there is a clear Upper-Body vs Lower-Body mismatch (e.g. Squatting while Press is selected),
- * preventing false cross-pattern confusion between front-view Incline Press and Lat Pulldown.
- */
-export function isMajorCategoryMismatch(
-  selected: BiomechProfile,
-  detected: BiomechProfile,
-): boolean {
-  return LOWER_PROFILES.has(selected) !== LOWER_PROFILES.has(detected);
 }

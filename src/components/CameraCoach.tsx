@@ -22,7 +22,6 @@ import {
 import {
   classifyExercisePattern,
   createMotionWindow,
-  isMajorCategoryMismatch,
   pushMotionSample,
   type ExerciseClassification,
   type MotionWindow,
@@ -471,15 +470,13 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
     const cls = classifyExercisePattern(win);
     if (cls) {
       setDetectedExercise(cls);
-      if (autoDetect && cls.confidence >= 70 && isMajorCategoryMismatch(activeProfile, cls.detectedProfile)) {
+      if (autoDetect && cls.confidence >= 75) {
         setActiveProfile(cls.detectedProfile);
       }
     }
 
     const evalProfile =
-      autoDetect && cls && cls.confidence >= 70 && isMajorCategoryMismatch(activeProfile, cls.detectedProfile)
-        ? cls.detectedProfile
-        : activeProfile;
+      autoDetect && cls && cls.confidence >= 75 ? cls.detectedProfile : activeProfile;
 
     const smoother = new LandmarkSmoother();
     let st = createInitialTrackerState();
@@ -691,9 +688,7 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
       {modelError && <div className="alert error">{modelError}</div>}
       {cameraError && <div className="alert warn">{cameraError}</div>}
-      {detectedExercise &&
-        detectedExercise.detectedProfile !== activeProfile &&
-        isMajorCategoryMismatch(activeProfile, detectedExercise.detectedProfile) && (
+      {detectedExercise && detectedExercise.detectedProfile !== activeProfile && (
         <div className="alert warn" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <span>
             Detected movement looks like <strong>{detectedExercise.label}</strong> ({detectedExercise.confidence}% match) — currently checking <strong>{activeProfile.replace('_', ' ')}</strong>.

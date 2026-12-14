@@ -146,12 +146,12 @@ const PROFILE_THRESHOLDS: Record<BiomechProfile, ProfileThresholds> = {
   },
   press: {
     startHigh: true,
-    startThresh: 148,
+    startThresh: 145,
     endThresh: 105,
     targetPeak: 88,
-    minEccentricMs: 1200,
-    minRepDurationMs: 800,
-    minRomDeg: 35,
+    minEccentricMs: 950,
+    minRepDurationMs: 750,
+    minRomDeg: 32,
     startPrompt: 'Hold arms extended at top to calibrate Press',
   },
   row: {
