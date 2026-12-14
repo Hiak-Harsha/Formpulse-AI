@@ -387,10 +387,27 @@ export function evaluateFrame(
       break;
     }
     case 'press': {
-      primaryAngle = calculateAngle(shoulder, elbow, wrist, aspectRatio);
-      secondaryAngle = calculateAngle(hip, shoulder, elbow, aspectRatio);
-      if (secondaryAngle > 78 && primaryAngle < 120) {
-        frameFaults.push('Tuck elbows to ~45°');
+      const lWr = landmarks[15];
+      const rWr = landmarks[16];
+      if (shoulderSpanRatio > 0.52) {
+        // Front-facing view (like Incline DB Press): 2D elbow angle foreshortens when forearms point at camera.
+        // Instead, map wrist vertical travel relative to torso height to an equivalent [75° bottom .. 170° lockout] scale.
+        const wristHeightNorm = (shoulder.y - wrist.y) / torsoHeight; // ~0 at chest/bottom, ~0.85 at top lockout
+        primaryAngle = Math.max(70, Math.min(175, 80 + wristHeightNorm * 105));
+        // Check left-right symmetry & forearm verticality (wrist stacked over elbow)
+        if (lWr && rWr && Math.abs(lWr.y - rWr.y) / torsoHeight > 0.22) {
+          frameFaults.push('Press evenly with both arms');
+        }
+        const forearmOffset = (Math.abs(wrist.x - elbow.x) * aspectRatio) / torsoHeight;
+        if (primaryAngle < 115 && forearmOffset > 0.38) {
+          frameFaults.push('Keep wrists stacked over elbows');
+        }
+      } else {
+        primaryAngle = calculateAngle(shoulder, elbow, wrist, aspectRatio);
+        secondaryAngle = calculateAngle(hip, shoulder, elbow, aspectRatio);
+        if (secondaryAngle > 78 && primaryAngle < 120) {
+          frameFaults.push('Tuck elbows to ~45°');
+        }
       }
       break;
     }

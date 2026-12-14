@@ -223,7 +223,7 @@ export function classifyExercisePattern(win: MotionWindow): ExerciseClassificati
   const [bestProf, bestScore] = ranked[0];
   const [secondProf, secondScore] = ranked[1];
 
-  if (bestScore < 45) return null;
+  if (bestScore < 55) return null;
 
   const confidence = Math.min(98, Math.max(55, Math.round(bestScore)));
   return {
@@ -239,4 +239,17 @@ export function classifyExercisePattern(win: MotionWindow): ExerciseClassificati
           }
         : undefined,
   };
+}
+
+const LOWER_PROFILES = new Set<BiomechProfile>(['squat', 'rdl', 'leg_extension', 'leg_curl', 'calf_raise']);
+
+/**
+ * Only warns if there is a clear Upper-Body vs Lower-Body mismatch (e.g. Squatting while Press is selected),
+ * preventing false cross-pattern confusion between front-view Incline Press and Lat Pulldown.
+ */
+export function isMajorCategoryMismatch(
+  selected: BiomechProfile,
+  detected: BiomechProfile,
+): boolean {
+  return LOWER_PROFILES.has(selected) !== LOWER_PROFILES.has(detected);
 }

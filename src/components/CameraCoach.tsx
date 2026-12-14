@@ -22,6 +22,7 @@ import {
 import {
   classifyExercisePattern,
   createMotionWindow,
+  isMajorCategoryMismatch,
   pushMotionSample,
   type ExerciseClassification,
   type MotionWindow,
@@ -76,6 +77,12 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const [autoDetect, setAutoDetect] = useState(true);
   const [detectedExercise, setDetectedExercise] = useState<ExerciseClassification | null>(null);
   const [scanProgress, setScanProgress] = useState<number | null>(null);
+  const [visionKey, setVisionKey] = useState<string>(
+    () => localStorage.getItem('formpulse_gemini_key') || '',
+  );
+  const [showVisionBox, setShowVisionBox] = useState(false);
+  const [visionCritique, setVisionCritique] = useState<string | null>(null);
+  const [visionLoading, setVisionLoading] = useState(false);
   const [mode, setMode] = useState<'camera' | 'video'>('camera');
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [modelReady, setModelReady] = useState(false);
@@ -464,13 +471,15 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
     const cls = classifyExercisePattern(win);
     if (cls) {
       setDetectedExercise(cls);
-      if (autoDetect && cls.confidence >= 65) {
+      if (autoDetect && cls.confidence >= 70 && isMajorCategoryMismatch(activeProfile, cls.detectedProfile)) {
         setActiveProfile(cls.detectedProfile);
       }
     }
 
     const evalProfile =
-      autoDetect && cls && cls.confidence >= 65 ? cls.detectedProfile : activeProfile;
+      autoDetect && cls && cls.confidence >= 70 && isMajorCategoryMismatch(activeProfile, cls.detectedProfile)
+        ? cls.detectedProfile
+        : activeProfile;
 
     const smoother = new LandmarkSmoother();
     let st = createInitialTrackerState();
@@ -487,6 +496,70 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
     setEvalResult(finalEval);
     setScanProgress(null);
     video.currentTime = 0;
+  };
+
+  /**
+   * Optional Deep AI Vision Critique: captures 4 keyframes from the uploaded video
+   * and asks Gemini Vision to inspect dumbbells/barbell, grip, bench angle, and form.
+   */
+  const runDeepVisionCritique = async () => {
+    const video = videoRef.current;
+    if (!video || !visionKey.trim() || !video.duration) return;
+
+    localStorage.setItem('formpulse_gemini_key', visionKey.trim());
+    setVisionLoading(true);
+    setVisionCritique(null);
+    video.pause();
+
+    try {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = 480;
+      offscreen.height = Math.round((480 * (video.videoHeight || 480)) / (video.videoWidth || 640));
+      const ctx = offscreen.getContext('2d');
+      const framesB64: string[] = [];
+
+      for (const frac of [0.15, 0.4, 0.65, 0.85]) {
+        video.currentTime = video.duration * frac;
+        await new Promise<void>((resolve) => {
+          video.addEventListener('seeked', () => resolve(), { once: true });
+        });
+        ctx?.drawImage(video, 0, 0, offscreen.width, offscreen.height);
+        framesB64.push(offscreen.toDataURL('image/jpeg', 0.75).split(',')[1]);
+      }
+
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(visionKey.trim())}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  {
+                    text: `You are an expert strength & hypertrophy coach. The user selected "${exercise.name}". Look at these 4 sequential frames from their set. 1) Confirm what exercise and equipment you actually see. 2) Rate their form (bar/dumbbell path, elbow/knee alignment, depth/ROM, symmetry). 3) Give 2-3 specific, actionable form fixes (or praise what looks clean). Keep it concise.`,
+                  },
+                  ...framesB64.map((data) => ({
+                    inline_data: { mime_type: 'image/jpeg', data },
+                  })),
+                ],
+              },
+            ],
+          }),
+        },
+      );
+
+      const json = await resp.json();
+      const text =
+        json?.candidates?.[0]?.content?.parts?.[0]?.text ||
+        json?.error?.message ||
+        'Could not generate critique.';
+      setVisionCritique(text);
+    } catch (err) {
+      setVisionCritique(err instanceof Error ? err.message : 'Vision request failed.');
+    } finally {
+      setVisionLoading(false);
+    }
   };
 
   return (
@@ -558,16 +631,53 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
           Auto-Detect: {autoDetect ? 'ON' : 'OFF'}
         </button>
         {mode === 'video' && videoUrl && (
-          <button
-            type="button"
-            className="primary-btn"
-            disabled={!modelReady || scanProgress !== null}
-            onClick={analyzeFullVideo}
-          >
-            {scanProgress !== null ? `Scanning ${scanProgress}%...` : 'Analyze Full Video'}
-          </button>
+          <>
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={!modelReady || scanProgress !== null}
+              onClick={analyzeFullVideo}
+            >
+              {scanProgress !== null ? `Scanning ${scanProgress}%...` : 'Analyze Full Video'}
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${showVisionBox ? 'active' : ''}`}
+              onClick={() => setShowVisionBox((v) => !v)}
+            >
+              AI Vision Critique
+            </button>
+          </>
         )}
       </div>
+
+      {showVisionBox && mode === 'video' && videoUrl && (
+        <div className="preview-box" style={{ marginBottom: '12px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="password"
+              className="text-input"
+              placeholder="Optional Gemini API Key (saved locally)"
+              value={visionKey}
+              onChange={(e) => setVisionKey(e.target.value)}
+              style={{ flex: 1, minWidth: '200px' }}
+            />
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={!visionKey.trim() || visionLoading}
+              onClick={runDeepVisionCritique}
+            >
+              {visionLoading ? 'Analyzing Frames...' : 'Inspect 4 Keyframes'}
+            </button>
+          </div>
+          {visionCritique && (
+            <p style={{ marginTop: '8px', whiteSpace: 'pre-wrap', fontSize: '0.84rem' }}>
+              {visionCritique}
+            </p>
+          )}
+        </div>
+      )}
 
       {showDemo && (
         <div style={{ marginBottom: '12px' }}>
@@ -581,7 +691,9 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
       {modelError && <div className="alert error">{modelError}</div>}
       {cameraError && <div className="alert warn">{cameraError}</div>}
-      {detectedExercise && detectedExercise.detectedProfile !== activeProfile && (
+      {detectedExercise &&
+        detectedExercise.detectedProfile !== activeProfile &&
+        isMajorCategoryMismatch(activeProfile, detectedExercise.detectedProfile) && (
         <div className="alert warn" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <span>
             Detected movement looks like <strong>{detectedExercise.label}</strong> ({detectedExercise.confidence}% match) — currently checking <strong>{activeProfile.replace('_', ' ')}</strong>.
