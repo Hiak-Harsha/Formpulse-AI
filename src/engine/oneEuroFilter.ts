@@ -61,9 +61,9 @@ export class LandmarkSmoother {
   smooth<T extends Point3D>(landmarks: T[], timestampMs: number): T[] {
     if (this.filters.length !== landmarks.length) {
       this.filters = landmarks.map(() => ({
-        x: new OneEuroFilter1D(1.4, 0.08, 1.0),
-        y: new OneEuroFilter1D(1.4, 0.08, 1.0),
-        z: new OneEuroFilter1D(1.2, 0.06, 1.0),
+        x: new OneEuroFilter1D(1.5, 0.25, 1.0),
+        y: new OneEuroFilter1D(1.5, 0.25, 1.0),
+        z: new OneEuroFilter1D(1.2, 0.15, 1.0),
       }));
     }
 

@@ -6,7 +6,8 @@ export interface MotionWindow {
   hipAngles: number[];
   elbowAngles: number[];
   shoulderAbductionAngles: number[];
-  elbowAboveShoulderCount: number;
+  wristAboveShoulderCount: number;
+  wristBelowHipCount: number;
   horizontalTorsoCount: number;
   frameCount: number;
 }
@@ -15,6 +16,7 @@ export interface ExerciseClassification {
   detectedProfile: BiomechProfile;
   label: string;
   confidence: number; // 0-100
+  runnerUp?: { profile: BiomechProfile; label: string; confidence: number };
 }
 
 export function createMotionWindow(): MotionWindow {
@@ -23,7 +25,8 @@ export function createMotionWindow(): MotionWindow {
     hipAngles: [],
     elbowAngles: [],
     shoulderAbductionAngles: [],
-    elbowAboveShoulderCount: 0,
+    wristAboveShoulderCount: 0,
+    wristBelowHipCount: 0,
     horizontalTorsoCount: 0,
     frameCount: 0,
   };
@@ -61,19 +64,20 @@ export function pushMotionSample(
   const shAbdAng = calculateAngle(hip, sh, el, aspectRatio);
 
   const torsoLen = Math.max(0.1, Math.hypot((hip.x - sh.x) * aspectRatio, hip.y - sh.y));
-  const isHorizontalTorso = Math.abs(hip.y - sh.y) / torsoLen < 0.35;
-  const isElbowAboveShoulder = el.y < sh.y - 0.03;
+  const isHorizontalTorso = Math.abs(hip.y - sh.y) / torsoLen < 0.45;
+  const isWristAboveShoulder = wr.y < sh.y - 0.02;
+  const isWristBelowHip = wr.y > hip.y - 0.04;
 
   win.kneeAngles.push(kneeAng);
   win.hipAngles.push(hipAng);
   win.elbowAngles.push(elbowAng);
   win.shoulderAbductionAngles.push(shAbdAng);
   if (isHorizontalTorso) win.horizontalTorsoCount += 1;
-  if (isElbowAboveShoulder) win.elbowAboveShoulderCount += 1;
+  if (isWristAboveShoulder) win.wristAboveShoulderCount += 1;
+  if (isWristBelowHip) win.wristBelowHipCount += 1;
   win.frameCount += 1;
 
-  // Keep rolling window of last ~90 frames (~3s)
-  if (win.frameCount > 90) {
+  if (win.frameCount > 150) {
     win.kneeAngles.shift();
     win.hipAngles.shift();
     win.elbowAngles.shift();
@@ -87,6 +91,11 @@ export function pushMotionSample(
 function rom(arr: number[]): number {
   if (arr.length < 2) return 0;
   return Math.max(...arr) - Math.min(...arr);
+}
+
+function avg(arr: number[]): number {
+  if (arr.length === 0) return 0;
+  return arr.reduce((a, b) => a + b, 0) / arr.length;
 }
 
 const PROFILE_LABELS: Record<BiomechProfile, string> = {
@@ -104,53 +113,130 @@ const PROFILE_LABELS: Record<BiomechProfile, string> = {
   abs_flexion: 'Ab Crunch / Leg Raise',
 };
 
+/**
+ * Scored multi-feature classifier across all exercise profiles.
+ * Avoids brittle single-threshold cutoffs by scoring each movement pattern holistically.
+ */
 export function classifyExercisePattern(win: MotionWindow): ExerciseClassification | null {
-  if (win.frameCount < 18) return null;
+  if (win.frameCount < 15) return null;
 
   const kneeR = rom(win.kneeAngles);
   const hipR = rom(win.hipAngles);
   const elbowR = rom(win.elbowAngles);
   const shAbdR = rom(win.shoulderAbductionAngles);
 
+  if (Math.max(kneeR, hipR, elbowR, shAbdR) < 20) return null;
+
   const horizRatio = win.horizontalTorsoCount / win.frameCount;
-  const overheadRatio = win.elbowAboveShoulderCount / win.frameCount;
-  const avgHip = win.hipAngles.reduce((a, b) => a + b, 0) / win.hipAngles.length;
+  const overheadRatio = win.wristAboveShoulderCount / win.frameCount;
+  const belowHipRatio = win.wristBelowHipCount / win.frameCount;
+  const avgKnee = avg(win.kneeAngles);
+  const avgHip = avg(win.hipAngles);
+  const avgElbow = avg(win.elbowAngles);
+  const minKnee = Math.min(...win.kneeAngles);
+  const maxKnee = Math.max(...win.kneeAngles);
 
-  // Require meaningful movement before classifying
-  if (Math.max(kneeR, hipR, elbowR, shAbdR) < 22) return null;
+  const scores: Record<BiomechProfile, number> = {
+    squat: 0,
+    rdl: 0,
+    press: 0,
+    row: 0,
+    pulldown: 0,
+    lateral_raise: 0,
+    curl: 0,
+    triceps_overhead: 0,
+    calf_raise: 0,
+    leg_extension: 0,
+    leg_curl: 0,
+    abs_flexion: 0,
+  };
 
-  // 1. Squat vs RDL vs Seated Leg Curl/Extension
-  if (kneeR >= 35 && hipR >= 25 && avgHip < 155 && horizRatio < 0.5) {
-    return { detectedProfile: 'squat', label: PROFILE_LABELS.squat, confidence: 90 };
-  }
-  if (kneeR >= 35 && hipR < 18) {
-    // Seated leg extension or leg curl (torso & hip fixed, only knee moves)
-    const minK = Math.min(...win.kneeAngles);
-    const maxK = Math.max(...win.kneeAngles);
-    const prof: BiomechProfile = maxK > 155 && minK > 80 ? 'leg_extension' : 'leg_curl';
-    return { detectedProfile: prof, label: PROFILE_LABELS[prof], confidence: 82 };
-  }
-  if (hipR >= 28 && kneeR < 22 && horizRatio < 0.6) {
-    return { detectedProfile: 'rdl', label: PROFILE_LABELS.rdl, confidence: 88 };
+  // Squat: both knee & hip flex significantly, torso upright-ish
+  scores.squat =
+    (kneeR >= 35 ? 40 : kneeR) +
+    (hipR >= 25 ? 30 : hipR * 0.8) +
+    (horizRatio < 0.5 ? 20 : 0) -
+    (elbowR > 45 && kneeR < 25 ? 30 : 0);
+
+  // RDL: hip hinges strongly while knees stay relatively fixed (>135 deg)
+  scores.rdl =
+    (hipR >= 25 ? 45 : hipR) +
+    (kneeR < 26 ? 30 : Math.max(0, 30 - (kneeR - 26))) +
+    (belowHipRatio > 0.5 ? 20 : 0) +
+    (avgKnee > 140 ? 10 : 0);
+
+  // Leg Extension / Seated Leg Curl: hip fixed (~85-115 deg), knee moves strongly
+  if (hipR < 22 && kneeR >= 30 && avgHip < 130) {
+    if (maxKnee > 150 && minKnee >= 75) {
+      scores.leg_extension = 85;
+    } else {
+      scores.leg_curl = 85;
+    }
   }
 
-  // 2. Upper body patterns
-  if (horizRatio >= 0.55 && elbowR >= 30) {
-    return { detectedProfile: 'press', label: PROFILE_LABELS.press, confidence: 86 };
-  }
-  if (shAbdR >= 32 && elbowR < 26) {
-    return { detectedProfile: 'lateral_raise', label: PROFILE_LABELS.lateral_raise, confidence: 88 };
-  }
-  if (elbowR >= 38 && overheadRatio >= 0.5) {
-    const prof: BiomechProfile = shAbdR >= 30 ? 'pulldown' : 'triceps_overhead';
-    return { detectedProfile: prof, label: PROFILE_LABELS[prof], confidence: 84 };
-  }
-  if (elbowR >= 40 && shAbdR < 24 && overheadRatio < 0.3) {
-    return { detectedProfile: 'curl', label: PROFILE_LABELS.curl, confidence: 90 };
-  }
-  if (elbowR >= 30 && shAbdR >= 24) {
-    return { detectedProfile: 'row', label: PROFILE_LABELS.row, confidence: 78 };
-  }
+  // Bench / Chest Press: horizontal torso + strong elbow flexion/extension
+  scores.press =
+    (horizRatio > 0.45 ? 45 : horizRatio * 60) +
+    (elbowR >= 30 ? 40 : elbowR) +
+    (kneeR < 20 ? 10 : 0);
 
-  return null;
+  // Lateral Raise: shoulder abducts strongly while elbows stay mostly straight (>130 deg)
+  scores.lateral_raise =
+    (shAbdR >= 30 ? 45 : shAbdR) +
+    (avgElbow > 130 && elbowR < 28 ? 40 : 0) +
+    (kneeR < 18 ? 10 : 0);
+
+  // Biceps Curl: elbow flexes strongly, shoulder abduction stays low, hands stay below shoulders
+  scores.curl =
+    (elbowR >= 40 ? 45 : elbowR * 0.9) +
+    (shAbdR < 26 ? 30 : Math.max(0, 30 - (shAbdR - 26))) +
+    (overheadRatio < 0.25 ? 20 : 0) +
+    (horizRatio < 0.35 ? 10 : 0);
+
+  // Overhead Triceps Extension: elbow flexes strongly with hands/elbows overhead
+  scores.triceps_overhead =
+    (elbowR >= 35 ? 40 : elbowR * 0.8) +
+    (overheadRatio >= 0.45 ? 40 : overheadRatio * 60) +
+    (shAbdR < 35 ? 15 : 0);
+
+  // Lat Pulldown: overhead reach + both elbow & shoulder abduction move
+  scores.pulldown =
+    (elbowR >= 35 ? 35 : elbowR * 0.7) +
+    (shAbdR >= 25 ? 30 : shAbdR * 0.8) +
+    (overheadRatio >= 0.3 ? 30 : overheadRatio * 50);
+
+  // Row: horizontal pull with elbow + shoulder movement, hands not overhead
+  scores.row =
+    (elbowR >= 28 ? 35 : elbowR * 0.8) +
+    (shAbdR >= 20 ? 30 : shAbdR * 0.8) +
+    (overheadRatio < 0.2 ? 20 : 0) +
+    (kneeR < 20 ? 10 : 0);
+
+  // Abs Flexion: torso/hip flexes while knees & elbows stay relatively steady
+  scores.abs_flexion =
+    (hipR >= 22 ? 35 : hipR) +
+    (kneeR < 20 && elbowR < 25 ? 35 : 0);
+
+  const ranked = (Object.entries(scores) as [BiomechProfile, number][]).sort(
+    (a, b) => b[1] - a[1],
+  );
+  const [bestProf, bestScore] = ranked[0];
+  const [secondProf, secondScore] = ranked[1];
+
+  if (bestScore < 45) return null;
+
+  const confidence = Math.min(98, Math.max(55, Math.round(bestScore)));
+  return {
+    detectedProfile: bestProf,
+    label: PROFILE_LABELS[bestProf],
+    confidence,
+    runnerUp:
+      secondScore >= 40
+        ? {
+            profile: secondProf,
+            label: PROFILE_LABELS[secondProf],
+            confidence: Math.min(95, Math.round(secondScore)),
+          }
+        : undefined,
+  };
 }

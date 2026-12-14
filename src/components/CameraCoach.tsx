@@ -73,7 +73,9 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const lastRepSpokenRef = useRef<number>(0);
 
   const [activeProfile, setActiveProfile] = useState<BiomechProfile>(exercise.biomechProfile);
+  const [autoDetect, setAutoDetect] = useState(true);
   const [detectedExercise, setDetectedExercise] = useState<ExerciseClassification | null>(null);
+  const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [mode, setMode] = useState<'camera' | 'video'>('camera');
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [modelReady, setModelReady] = useState(false);
@@ -413,6 +415,80 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
     }
   };
 
+  /**
+   * Two-pass deterministic full-video analyzer:
+   * Pass 1: Extracts pose landmarks across the clip & classifies the true exercise.
+   * Pass 2: Evaluates every frame using the classified exercise & One Euro Filter.
+   */
+  const analyzeFullVideo = async () => {
+    const video = videoRef.current;
+    const landmarker = landmarkerRef.current;
+    if (!video || !landmarker || !video.duration || Number.isNaN(video.duration)) return;
+
+    video.pause();
+    const duration = video.duration;
+    const step = Math.max(0.06, Math.min(0.1, duration / 180));
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    const aspectRatio = vw / vh;
+
+    const samples: { tSec: number; landmarks: Landmark[] }[] = [];
+    const win = createMotionWindow();
+    setScanProgress(1);
+
+    for (let t = 0; t <= duration; t += step) {
+      video.currentTime = t;
+      await new Promise<void>((resolve) => {
+        const onSeeked = () => {
+          video.removeEventListener('seeked', onSeeked);
+          resolve();
+        };
+        video.addEventListener('seeked', onSeeked, { once: true });
+      });
+
+      const mpTs = Math.max(lastVideoTsRef.current + 1, Math.round(performance.now()));
+      lastVideoTsRef.current = mpTs;
+      try {
+        const res = landmarker.detectForVideo(video, mpTs);
+        const raw2D = (res.landmarks?.[0] ?? []) as Landmark[];
+        if (raw2D.length >= 29) {
+          samples.push({ tSec: Number(t.toFixed(1)), landmarks: raw2D });
+          pushMotionSample(win, raw2D, aspectRatio);
+        }
+      } catch {
+        // skip bad frame
+      }
+      setScanProgress(Math.min(99, Math.round((t / duration) * 100)));
+    }
+
+    const cls = classifyExercisePattern(win);
+    if (cls) {
+      setDetectedExercise(cls);
+      if (autoDetect && cls.confidence >= 65) {
+        setActiveProfile(cls.detectedProfile);
+      }
+    }
+
+    const evalProfile =
+      autoDetect && cls && cls.confidence >= 65 ? cls.detectedProfile : activeProfile;
+
+    const smoother = new LandmarkSmoother();
+    let st = createInitialTrackerState();
+    let finalEval = evaluateFrame(evalProfile, [], st, 0, aspectRatio);
+
+    for (const s of samples) {
+      const evalTs = Math.round(s.tSec * 1000);
+      const smoothed = smoother.smooth(s.landmarks, evalTs);
+      finalEval = evaluateFrame(evalProfile, smoothed, st, evalTs, aspectRatio, s.tSec);
+      st = finalEval.state;
+    }
+
+    stateRef.current = st;
+    setEvalResult(finalEval);
+    setScanProgress(null);
+    video.currentTime = 0;
+  };
+
   return (
     <div className="coach-panel">
       <div className="coach-header">
@@ -473,6 +549,24 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
         >
           <Video size={16} /> {showDemo ? 'Hide Form Demo' : 'Reference Form Demo'}
         </button>
+        <button
+          type="button"
+          className={`tab-btn ${autoDetect ? 'active' : ''}`}
+          onClick={() => setAutoDetect((v) => !v)}
+          title="Automatically identify exercise from movement"
+        >
+          Auto-Detect: {autoDetect ? 'ON' : 'OFF'}
+        </button>
+        {mode === 'video' && videoUrl && (
+          <button
+            type="button"
+            className="primary-btn"
+            disabled={!modelReady || scanProgress !== null}
+            onClick={analyzeFullVideo}
+          >
+            {scanProgress !== null ? `Scanning ${scanProgress}%...` : 'Analyze Full Video'}
+          </button>
+        )}
       </div>
 
       {showDemo && (

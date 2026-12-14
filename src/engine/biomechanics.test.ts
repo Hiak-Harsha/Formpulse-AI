@@ -140,7 +140,12 @@ describe('biomechanics & One Euro smoothing engine', () => {
     });
 
     state = calibrate('lateral_raise', start, state);
-    const res = evaluateFrame('lateral_raise', shruggedTop, state, 1000, 1);
+    // 1-frame glitch should NOT trigger fault
+    let res = evaluateFrame('lateral_raise', shruggedTop, state, 1000, 1);
+    expect(res.faults).not.toContain("Don't shrug traps");
+    // 3 consecutive frames SHOULD trigger fault
+    res = evaluateFrame('lateral_raise', shruggedTop, res.state, 1033, 1);
+    res = evaluateFrame('lateral_raise', shruggedTop, res.state, 1066, 1);
     expect(res.faults).toContain("Don't shrug traps");
   });
 

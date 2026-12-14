@@ -33,6 +33,7 @@ export interface TrackerState {
   lastEccentricMs: number;
   lastPauseMs: number;
   activeFaults: Set<string>;
+  faultStreaks: Record<string, number>;
   repHistory: RepSummary[];
   baselineShoulderEarDist: number | null;
   baselineElbowX: number | null;
@@ -69,6 +70,7 @@ export function createInitialTrackerState(): TrackerState {
     lastEccentricMs: 0,
     lastPauseMs: 0,
     activeFaults: new Set<string>(),
+    faultStreaks: {},
     repHistory: [],
     baselineShoulderEarDist: null,
     baselineElbowX: null,
@@ -337,6 +339,7 @@ export function evaluateFrame(
   const state: TrackerState = {
     ...prevState,
     activeFaults: new Set(prevState.activeFaults),
+    faultStreaks: { ...prevState.faultStreaks },
     repHistory: [...prevState.repHistory],
   };
 
@@ -497,8 +500,18 @@ export function evaluateFrame(
       state.baselineElbowX === null ? elbow.x : state.baselineElbowX * 0.85 + elbow.x * 0.15;
   }
 
+  // 3-frame fault persistence: ignore 1-frame pose glitches, only record real sustained faults
+  const frameFaultSet = new Set(frameFaults);
+  for (const key of Object.keys(state.faultStreaks)) {
+    if (!frameFaultSet.has(key)) {
+      state.faultStreaks[key] = 0;
+    }
+  }
   for (const f of frameFaults) {
-    state.activeFaults.add(f);
+    state.faultStreaks[f] = (state.faultStreaks[f] ?? 0) + 1;
+    if (state.faultStreaks[f] >= 3) {
+      state.activeFaults.add(f);
+    }
   }
 
   state.currentMinAngle = Math.min(state.currentMinAngle, primaryAngle);
@@ -512,7 +525,6 @@ export function evaluateFrame(
       state.currentMinAngle = primaryAngle;
       state.currentMaxAngle = primaryAngle;
       state.activeFaults.clear();
-      for (const f of frameFaults) state.activeFaults.add(f);
     } else if (state.phase === 'eccentric' && primaryAngle <= cfg.endThresh) {
       state.phase = 'bottom_pause';
       state.bottomStartMs = timestampMs;
@@ -564,7 +576,6 @@ export function evaluateFrame(
       state.currentMinAngle = primaryAngle;
       state.currentMaxAngle = primaryAngle;
       state.activeFaults.clear();
-      for (const f of frameFaults) state.activeFaults.add(f);
     } else if (state.phase === 'concentric' && primaryAngle >= cfg.endThresh) {
       state.phase = 'bottom_pause';
       state.bottomStartMs = timestampMs;
