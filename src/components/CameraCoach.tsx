@@ -57,7 +57,6 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const stateRef = useRef<TrackerState>(createInitialTrackerState());
   const smoother2DRef = useRef<LandmarkSmoother>(new LandmarkSmoother());
-  const smoother3DRef = useRef<LandmarkSmoother>(new LandmarkSmoother());
   const rafRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastVideoTsRef = useRef<number>(0);
@@ -97,7 +96,6 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   useEffect(() => {
     stateRef.current = createInitialTrackerState();
     smoother2DRef.current.reset();
-    smoother3DRef.current.reset();
     lastRepSpokenRef.current = 0;
     setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
   }, [exercise]);
@@ -176,7 +174,14 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   }, []);
 
   const drawSkeleton = useCallback(
-    (landmarks: Landmark[], color: string, width: number, height: number) => {
+    (
+      landmarks: Landmark[],
+      color: string,
+      width: number,
+      height: number,
+      trackedJoints: [number, number, number],
+      angleDeg: number,
+    ) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -188,8 +193,9 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
       }
       ctx.clearRect(0, 0, width, height);
 
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = color;
+      // Subtle base skeleton
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
       for (const [aIdx, bIdx] of POSE_CONNECTIONS) {
         const a = landmarks[aIdx];
         const b = landmarks[bIdx];
@@ -200,14 +206,41 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
         ctx.stroke();
       }
 
+      // Highlight active exercise's tracked 3-joint lever
+      const [jA, jB, jC] = trackedJoints;
+      const pA = landmarks[jA];
+      const pB = landmarks[jB];
+      const pC = landmarks[jC];
+      if (pA && pB && pC) {
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(pA.x * width, pA.y * height);
+        ctx.lineTo(pB.x * width, pB.y * height);
+        ctx.lineTo(pC.x * width, pC.y * height);
+        ctx.stroke();
+
+        // Draw live degree badge at vertex joint pB
+        const bx = pB.x * width;
+        const by = pB.y * height;
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(bx + 10, by - 16, 46, 24, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(`${angleDeg}°`, bx + 17, by + 1);
+      }
+
       ctx.fillStyle = '#ffffff';
       for (let i = 11; i < landmarks.length; i++) {
         const lm = landmarks[i];
         if (!lm || (lm.visibility ?? 1) < 0.35) continue;
+        const isTracked = i === jA || i === jB || i === jC;
         ctx.beginPath();
-        ctx.arc(lm.x * width, lm.y * height, 4.5, 0, Math.PI * 2);
+        ctx.arc(lm.x * width, lm.y * height, isTracked ? 6 : 3.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = color;
+        ctx.strokeStyle = isTracked ? color : 'rgba(255,255,255,0.6)';
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -228,12 +261,12 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
       try {
         const result = landmarker.detectForVideo(video, ts);
         const raw2D = (result.landmarks?.[0] ?? []) as Landmark[];
-        const raw3D = (result.worldLandmarks?.[0] ?? []) as Landmark[];
 
         if (raw2D.length >= 29) {
+          const vw = video.videoWidth || 640;
+          const vh = video.videoHeight || 480;
+          const aspectRatio = vw / vh;
           const smoothed2D = smoother2DRef.current.smooth(raw2D, ts);
-          const smoothed3D =
-            raw3D.length >= 29 ? smoother3DRef.current.smooth(raw3D, ts) : undefined;
           const videoTimeSec = mode === 'video' ? Number(video.currentTime.toFixed(1)) : undefined;
 
           const nextEval = evaluateFrame(
@@ -241,7 +274,7 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
             smoothed2D,
             stateRef.current,
             ts,
-            smoothed3D,
+            aspectRatio,
             videoTimeSec,
           );
           stateRef.current = nextEval.state;
@@ -250,8 +283,10 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
           drawSkeleton(
             smoothed2D,
             STATUS_HEX[nextEval.statusColor],
-            video.videoWidth || 640,
-            video.videoHeight || 480,
+            vw,
+            vh,
+            nextEval.trackedJoints,
+            nextEval.primaryAngle,
           );
 
           if (nextEval.repCount > lastRepSpokenRef.current) {
@@ -335,7 +370,6 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const resetSet = () => {
     stateRef.current = createInitialTrackerState();
     smoother2DRef.current.reset();
-    smoother3DRef.current.reset();
     lastRepSpokenRef.current = 0;
     setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
     const canvas = canvasRef.current;

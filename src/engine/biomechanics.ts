@@ -7,7 +7,7 @@ export interface Landmark {
   visibility?: number;
 }
 
-export type RepPhase = 'top' | 'eccentric' | 'bottom_pause' | 'concentric';
+export type RepPhase = 'calibrating' | 'top' | 'eccentric' | 'bottom_pause' | 'concentric';
 
 export interface RepSummary {
   repNumber: number;
@@ -24,6 +24,8 @@ export type CameraQuality = 'optimal' | 'suboptimal' | 'occluded';
 
 export interface TrackerState {
   phase: RepPhase;
+  calibrationFrames: number;
+  repStartMs: number | null;
   eccentricStartMs: number | null;
   bottomStartMs: number | null;
   currentMinAngle: number;
@@ -33,13 +35,15 @@ export interface TrackerState {
   activeFaults: Set<string>;
   repHistory: RepSummary[];
   baselineShoulderEarDist: number | null;
-  baselineElbowPos: { x: number; z: number } | null;
+  baselineElbowX: number | null;
 }
 
 export interface FrameEvaluation {
   primaryAngle: number;
   secondaryAngle: number | null;
   phase: RepPhase;
+  calibrated: boolean;
+  trackedJoints: [number, number, number]; // [aIdx, bIdx, cIdx] for canvas angle arc
   repCount: number;
   cleanReps: number;
   faultyReps: number;
@@ -50,13 +54,14 @@ export interface FrameEvaluation {
   pauseMs: number;
   cameraQuality: CameraQuality;
   cameraGuidance: string | null;
-  using3D: boolean;
   state: TrackerState;
 }
 
 export function createInitialTrackerState(): TrackerState {
   return {
-    phase: 'top',
+    phase: 'calibrating',
+    calibrationFrames: 0,
+    repStartMs: null,
     eccentricStartMs: null,
     bottomStartMs: null,
     currentMinAngle: 180,
@@ -66,29 +71,28 @@ export function createInitialTrackerState(): TrackerState {
     activeFaults: new Set<string>(),
     repHistory: [],
     baselineShoulderEarDist: null,
-    baselineElbowPos: null,
+    baselineElbowX: null,
   };
 }
 
 /**
- * Computes 3D (or 2D when z is absent) joint angle in degrees at vertex b.
+ * Computes true 2D joint angle in degrees at vertex b, corrected for video aspectRatio (width / height).
+ * Using aspect-corrected 2D coordinates avoids noisy monocular z-depth spikes.
  */
-export function calculateAngle(a: Landmark, b: Landmark, c: Landmark): number {
-  const az = a.z ?? 0;
-  const bz = b.z ?? 0;
-  const cz = c.z ?? 0;
-
-  const abx = a.x - b.x;
+export function calculateAngle(
+  a: Landmark,
+  b: Landmark,
+  c: Landmark,
+  aspectRatio = 1,
+): number {
+  const abx = (a.x - b.x) * aspectRatio;
   const aby = a.y - b.y;
-  const abz = az - bz;
-
-  const cbx = c.x - b.x;
+  const cbx = (c.x - b.x) * aspectRatio;
   const cby = c.y - b.y;
-  const cbz = cz - bz;
 
-  const dot = abx * cbx + aby * cby + abz * cbz;
-  const magAB = Math.hypot(abx, aby, abz);
-  const magCB = Math.hypot(cbx, cby, cbz);
+  const dot = abx * cbx + aby * cby;
+  const magAB = Math.hypot(abx, aby);
+  const magCB = Math.hypot(cbx, cby);
 
   if (magAB < 1e-6 || magCB < 1e-6) return 180;
   const cosTheta = Math.max(-1, Math.min(1, dot / (magAB * magCB)));
@@ -109,40 +113,160 @@ interface ProfileThresholds {
   endThresh: number;
   targetPeak: number;
   minEccentricMs: number;
+  minRepDurationMs: number;
+  minRomDeg: number;
   prefersSagittal?: boolean;
+  startPrompt: string;
 }
 
 const PROFILE_THRESHOLDS: Record<BiomechProfile, ProfileThresholds> = {
-  squat: { startHigh: true, startThresh: 155, endThresh: 120, targetPeak: 102, minEccentricMs: 1400, prefersSagittal: true },
-  rdl: { startHigh: true, startThresh: 158, endThresh: 128, targetPeak: 112, minEccentricMs: 1600, prefersSagittal: true },
-  press: { startHigh: true, startThresh: 150, endThresh: 105, targetPeak: 88, minEccentricMs: 1300 },
-  row: { startHigh: true, startThresh: 145, endThresh: 100, targetPeak: 82, minEccentricMs: 1200 },
-  pulldown: { startHigh: true, startThresh: 150, endThresh: 105, targetPeak: 82, minEccentricMs: 1300 },
-  lateral_raise: { startHigh: false, startThresh: 28, endThresh: 68, targetPeak: 78, minEccentricMs: 1200 },
-  curl: { startHigh: true, startThresh: 145, endThresh: 78, targetPeak: 58, minEccentricMs: 1200 },
-  triceps_overhead: { startHigh: true, startThresh: 150, endThresh: 92, targetPeak: 72, minEccentricMs: 1300 },
-  calf_raise: { startHigh: false, startThresh: 95, endThresh: 118, targetPeak: 125, minEccentricMs: 1200 },
-  leg_extension: { startHigh: false, startThresh: 105, endThresh: 155, targetPeak: 165, minEccentricMs: 1200 },
-  leg_curl: { startHigh: true, startThresh: 150, endThresh: 100, targetPeak: 85, minEccentricMs: 1200 },
-  abs_flexion: { startHigh: true, startThresh: 150, endThresh: 115, targetPeak: 100, minEccentricMs: 1100 },
+  squat: {
+    startHigh: true,
+    startThresh: 155,
+    endThresh: 120,
+    targetPeak: 102,
+    minEccentricMs: 1300,
+    minRepDurationMs: 900,
+    minRomDeg: 38,
+    prefersSagittal: true,
+    startPrompt: 'Stand tall with full body in view to calibrate Squat',
+  },
+  rdl: {
+    startHigh: true,
+    startThresh: 158,
+    endThresh: 128,
+    targetPeak: 112,
+    minEccentricMs: 1500,
+    minRepDurationMs: 1000,
+    minRomDeg: 35,
+    prefersSagittal: true,
+    startPrompt: 'Stand tall holding weight to calibrate RDL',
+  },
+  press: {
+    startHigh: true,
+    startThresh: 148,
+    endThresh: 105,
+    targetPeak: 88,
+    minEccentricMs: 1200,
+    minRepDurationMs: 800,
+    minRomDeg: 35,
+    startPrompt: 'Hold arms extended at top to calibrate Press',
+  },
+  row: {
+    startHigh: true,
+    startThresh: 142,
+    endThresh: 100,
+    targetPeak: 82,
+    minEccentricMs: 1100,
+    minRepDurationMs: 800,
+    minRomDeg: 35,
+    startPrompt: 'Extend arms forward to calibrate Row',
+  },
+  pulldown: {
+    startHigh: true,
+    startThresh: 148,
+    endThresh: 105,
+    targetPeak: 82,
+    minEccentricMs: 1200,
+    minRepDurationMs: 850,
+    minRomDeg: 38,
+    startPrompt: 'Reach arms overhead to calibrate Pulldown',
+  },
+  lateral_raise: {
+    startHigh: false,
+    startThresh: 32,
+    endThresh: 68,
+    targetPeak: 78,
+    minEccentricMs: 1100,
+    minRepDurationMs: 800,
+    minRomDeg: 35,
+    startPrompt: 'Keep arms relaxed at sides to calibrate Lateral Raise',
+  },
+  curl: {
+    startHigh: true,
+    startThresh: 145,
+    endThresh: 78,
+    targetPeak: 58,
+    minEccentricMs: 1100,
+    minRepDurationMs: 800,
+    minRomDeg: 50,
+    startPrompt: 'Extend arms down at sides to calibrate Curl',
+  },
+  triceps_overhead: {
+    startHigh: true,
+    startThresh: 148,
+    endThresh: 92,
+    targetPeak: 72,
+    minEccentricMs: 1200,
+    minRepDurationMs: 800,
+    minRomDeg: 40,
+    startPrompt: 'Lock arms overhead beside ears to calibrate Triceps',
+  },
+  calf_raise: {
+    startHigh: false,
+    startThresh: 98,
+    endThresh: 118,
+    targetPeak: 124,
+    minEccentricMs: 1100,
+    minRepDurationMs: 800,
+    minRomDeg: 16,
+    startPrompt: 'Stand straight on step to calibrate Calf Raise',
+  },
+  leg_extension: {
+    startHigh: false,
+    startThresh: 108,
+    endThresh: 152,
+    targetPeak: 162,
+    minEccentricMs: 1100,
+    minRepDurationMs: 800,
+    minRomDeg: 38,
+    startPrompt: 'Sit with knees bent (~90°) to calibrate Leg Extension',
+  },
+  leg_curl: {
+    startHigh: true,
+    startThresh: 148,
+    endThresh: 100,
+    targetPeak: 85,
+    minEccentricMs: 1100,
+    minRepDurationMs: 800,
+    minRomDeg: 38,
+    startPrompt: 'Extend legs straight to calibrate Leg Curl',
+  },
+  abs_flexion: {
+    startHigh: true,
+    startThresh: 148,
+    endThresh: 115,
+    targetPeak: 100,
+    minEccentricMs: 1000,
+    minRepDurationMs: 750,
+    minRomDeg: 25,
+    startPrompt: 'Start in neutral torso posture to calibrate Core',
+  },
 };
+
+const REQUIRED_CALIBRATION_FRAMES = 6;
 
 export function evaluateFrame(
   profile: BiomechProfile,
-  landmarks2D: Landmark[],
+  landmarks: Landmark[],
   prevState: TrackerState,
   timestampMs: number,
-  worldLandmarks3D?: Landmark[],
+  aspectRatio = 1,
   videoTimeSec?: number,
 ): FrameEvaluation {
-  if (!landmarks2D || landmarks2D.length < 29) {
-    return buildResult(180, null, prevState, 'occluded', 'Step into full camera view', false);
+  const defaultJoints: [number, number, number] = [23, 25, 27];
+  if (!landmarks || landmarks.length < 29) {
+    return buildResult(
+      180,
+      null,
+      prevState,
+      defaultJoints,
+      'occluded',
+      'Step into full camera view',
+    );
   }
 
-  const using3D = Boolean(worldLandmarks3D && worldLandmarks3D.length >= 29);
-  const landmarks = using3D ? worldLandmarks3D! : landmarks2D;
-
-  const side = pickSide(landmarks2D);
+  const side = pickSide(landmarks);
   const sIdx = side === 'left' ? 11 : 12;
   const eIdx = side === 'left' ? 13 : 14;
   const wIdx = side === 'left' ? 15 : 16;
@@ -151,28 +275,6 @@ export function evaluateFrame(
   const aIdx = side === 'left' ? 27 : 28;
   const earIdx = side === 'left' ? 7 : 8;
   const fIdx = side === 'left' ? 31 : 32;
-
-  const shoulder2D = landmarks2D[sIdx];
-  const hip2D = landmarks2D[hIdx];
-  const knee2D = landmarks2D[kIdx];
-  const elbow2D = landmarks2D[eIdx];
-
-  // Visibility & framing safety check
-  const key2D = [shoulder2D, elbow2D, hip2D, knee2D];
-  const lowVis = key2D.some((lm) => !lm || (lm.visibility ?? 1) < 0.45);
-  const outOfFrame = key2D.some(
-    (lm) => lm && (lm.x < 0.02 || lm.x > 0.98 || lm.y < 0.02 || lm.y > 0.98),
-  );
-  if (lowVis) {
-    return buildResult(
-      180,
-      null,
-      prevState,
-      'occluded',
-      'Key joints occluded — adjust camera so your full side/body is clearly visible.',
-      using3D,
-    );
-  }
 
   const shoulder = landmarks[sIdx];
   const elbow = landmarks[eIdx];
@@ -183,23 +285,53 @@ export function evaluateFrame(
   const ear = landmarks[earIdx] ?? landmarks[0];
   const foot = landmarks[fIdx] ?? ankle;
 
-  const torsoHeight = Math.max(0.15, Math.hypot(hip.x - shoulder.x, hip.y - shoulder.y, (hip.z ?? 0) - (shoulder.z ?? 0)));
+  let trackedJoints: [number, number, number] = [hIdx, kIdx, aIdx];
+  if (profile === 'rdl' || profile === 'abs_flexion') trackedJoints = [sIdx, hIdx, kIdx];
+  else if (profile === 'lateral_raise') trackedJoints = [hIdx, sIdx, eIdx];
+  else if (
+    profile === 'press' ||
+    profile === 'row' ||
+    profile === 'pulldown' ||
+    profile === 'curl' ||
+    profile === 'triceps_overhead'
+  ) {
+    trackedJoints = [sIdx, eIdx, wIdx];
+  } else if (profile === 'calf_raise') {
+    trackedJoints = [kIdx, aIdx, fIdx];
+  }
 
-  // Check camera orientation (sagittal vs frontal) using 2D shoulder width vs torso height
-  const lSh2D = landmarks2D[11];
-  const rSh2D = landmarks2D[12];
-  const torso2D = Math.max(0.1, Math.hypot(hip2D.x - shoulder2D.x, hip2D.y - shoulder2D.y));
-  const shoulderSpanRatio = lSh2D && rSh2D ? Math.abs(lSh2D.x - rSh2D.x) / torso2D : 0.4;
+  // Only check visibility of the joints actually used by this exercise!
+  const requiredJoints = trackedJoints.map((idx) => landmarks[idx]);
+  const lowVis = requiredJoints.some((lm) => !lm || (lm.visibility ?? 1) < 0.45);
+  const outOfFrame = requiredJoints.some(
+    (lm) => lm && (lm.x < 0.02 || lm.x > 0.98 || lm.y < 0.02 || lm.y > 0.98),
+  );
+  if (lowVis) {
+    return buildResult(
+      180,
+      null,
+      prevState,
+      trackedJoints,
+      'occluded',
+      'Tracked joints are occluded — adjust camera so your full working limb/body is visible.',
+    );
+  }
+
+  const torsoHeight = Math.max(0.12, Math.hypot((hip.x - shoulder.x) * aspectRatio, hip.y - shoulder.y));
+  const lSh = landmarks[11];
+  const rSh = landmarks[12];
+  const shoulderSpanRatio =
+    lSh && rSh ? (Math.abs(lSh.x - rSh.x) * aspectRatio) / torsoHeight : 0.4;
 
   const cfg = PROFILE_THRESHOLDS[profile];
   let cameraQuality: CameraQuality = outOfFrame ? 'suboptimal' : 'optimal';
   let cameraGuidance: string | null = outOfFrame
-    ? 'Step slightly back so your head and feet stay inside the frame.'
+    ? 'Step slightly back so all tracked joints stay inside the frame.'
     : null;
 
-  if (cfg.prefersSagittal && shoulderSpanRatio > 0.62 && !using3D) {
+  if (cfg.prefersSagittal && shoulderSpanRatio > 0.65) {
     cameraQuality = 'suboptimal';
-    cameraGuidance = 'Turn 45°–90° sideways to the camera for accurate depth & back analysis.';
+    cameraGuidance = 'Turn 45°–90° sideways to the camera for accurate Squat/RDL depth & back check.';
   }
 
   const state: TrackerState = {
@@ -208,60 +340,31 @@ export function evaluateFrame(
     repHistory: [...prevState.repHistory],
   };
 
-  const earShoulderDist = Math.abs(shoulder.y - ear.y);
-  if (state.phase === 'top') {
-    state.baselineShoulderEarDist =
-      state.baselineShoulderEarDist === null
-        ? earShoulderDist
-        : state.baselineShoulderEarDist * 0.85 + earShoulderDist * 0.15;
-    state.baselineElbowPos =
-      state.baselineElbowPos === null
-        ? { x: elbow.x, z: elbow.z ?? 0 }
-        : {
-            x: state.baselineElbowPos.x * 0.85 + elbow.x * 0.15,
-            z: state.baselineElbowPos.z * 0.85 + (elbow.z ?? 0) * 0.15,
-          };
-  } else {
-    if (state.baselineShoulderEarDist === null) state.baselineShoulderEarDist = earShoulderDist;
-    if (state.baselineElbowPos === null) {
-      state.baselineElbowPos = { x: elbow.x, z: elbow.z ?? 0 };
-    }
-  }
-
   let primaryAngle = 180;
   let secondaryAngle: number | null = null;
   const frameFaults: string[] = [];
 
   switch (profile) {
     case 'squat': {
-      primaryAngle = calculateAngle(hip, knee, ankle);
-      secondaryAngle = calculateAngle(shoulder, hip, knee);
-      // Forward torso tilt relative to vertical (0 deg = upright, >48 deg = excessive lean)
+      primaryAngle = calculateAngle(hip, knee, ankle, aspectRatio);
+      secondaryAngle = calculateAngle(shoulder, hip, knee, aspectRatio);
       const torsoTiltDeg =
         (Math.atan2(
-          Math.hypot(shoulder.x - hip.x, (shoulder.z ?? 0) - (hip.z ?? 0)),
+          Math.abs(shoulder.x - hip.x) * aspectRatio,
           Math.max(0.05, hip.y - shoulder.y),
         ) *
           180) /
         Math.PI;
-      if (state.phase !== 'top' && torsoTiltDeg > 50) {
+      if (state.phase !== 'top' && state.phase !== 'calibrating' && torsoTiltDeg > 50) {
         frameFaults.push('Keep chest up (avoid forward collapse)');
       }
-      // Frontal knee valgus check when knees are both clearly visible
-      const lKnee2D = landmarks2D[25];
-      const rKnee2D = landmarks2D[26];
-      const lAnk2D = landmarks2D[27];
-      const rAnk2D = landmarks2D[28];
-      if (
-        shoulderSpanRatio > 0.45 &&
-        lKnee2D &&
-        rKnee2D &&
-        lAnk2D &&
-        rAnk2D &&
-        primaryAngle < 135
-      ) {
-        const kneeDist = Math.abs(lKnee2D.x - rKnee2D.x);
-        const ankleDist = Math.abs(lAnk2D.x - rAnk2D.x);
+      const lKnee = landmarks[25];
+      const rKnee = landmarks[26];
+      const lAnk = landmarks[27];
+      const rAnk = landmarks[28];
+      if (shoulderSpanRatio > 0.45 && lKnee && rKnee && lAnk && rAnk && primaryAngle < 135) {
+        const kneeDist = Math.abs(lKnee.x - rKnee.x);
+        const ankleDist = Math.abs(lAnk.x - rAnk.x);
         if (ankleDist > 0.05 && kneeDist < ankleDist * 0.78) {
           frameFaults.push('Push knees out (avoid inward cave)');
         }
@@ -269,21 +372,20 @@ export function evaluateFrame(
       break;
     }
     case 'rdl': {
-      primaryAngle = calculateAngle(shoulder, hip, knee);
-      secondaryAngle = calculateAngle(hip, knee, ankle);
-      if (state.phase !== 'top' && secondaryAngle < 142) {
+      primaryAngle = calculateAngle(shoulder, hip, knee, aspectRatio);
+      secondaryAngle = calculateAngle(hip, knee, ankle, aspectRatio);
+      if (state.phase !== 'top' && state.phase !== 'calibrating' && secondaryAngle < 140) {
         frameFaults.push('Keep knees ~15° fixed (do not squat)');
       }
-      // Wrist-to-ankle horizontal drift check (bar path)
-      const wristDrift = Math.abs(wrist.x - ankle.x) / torsoHeight;
-      if (state.phase !== 'top' && wristDrift > 0.48) {
+      const wristDrift = (Math.abs(wrist.x - ankle.x) * aspectRatio) / torsoHeight;
+      if (state.phase !== 'top' && state.phase !== 'calibrating' && wristDrift > 0.5) {
         frameFaults.push('Keep bar closer to thighs/shins');
       }
       break;
     }
     case 'press': {
-      primaryAngle = calculateAngle(shoulder, elbow, wrist);
-      secondaryAngle = calculateAngle(hip, shoulder, elbow);
+      primaryAngle = calculateAngle(shoulder, elbow, wrist, aspectRatio);
+      secondaryAngle = calculateAngle(hip, shoulder, elbow, aspectRatio);
       if (secondaryAngle > 78 && primaryAngle < 120) {
         frameFaults.push('Tuck elbows to ~45°');
       }
@@ -291,7 +393,8 @@ export function evaluateFrame(
     }
     case 'row':
     case 'pulldown': {
-      primaryAngle = calculateAngle(shoulder, elbow, wrist);
+      primaryAngle = calculateAngle(shoulder, elbow, wrist, aspectRatio);
+      const earShoulderDist = Math.abs(shoulder.y - ear.y);
       if (
         state.baselineShoulderEarDist !== null &&
         state.baselineShoulderEarDist > 0.05 &&
@@ -302,7 +405,8 @@ export function evaluateFrame(
       break;
     }
     case 'lateral_raise': {
-      primaryAngle = calculateAngle(hip, shoulder, elbow);
+      primaryAngle = calculateAngle(hip, shoulder, elbow, aspectRatio);
+      const earShoulderDist = Math.abs(shoulder.y - ear.y);
       if (
         state.baselineShoulderEarDist !== null &&
         state.baselineShoulderEarDist > 0.05 &&
@@ -310,32 +414,26 @@ export function evaluateFrame(
       ) {
         frameFaults.push("Don't shrug traps");
       }
-      if (primaryAngle > 105) {
+      if (primaryAngle > 106) {
         frameFaults.push('Stop at shoulder height (~90°)');
       }
       break;
     }
     case 'curl': {
-      primaryAngle = calculateAngle(shoulder, elbow, wrist);
-      if (state.baselineElbowPos !== null) {
-        const drift = Math.hypot(
-          elbow.x - state.baselineElbowPos.x,
-          (elbow.z ?? 0) - state.baselineElbowPos.z,
-        );
-        if (drift / torsoHeight > 0.28) {
+      primaryAngle = calculateAngle(shoulder, elbow, wrist, aspectRatio);
+      if (state.baselineElbowX !== null) {
+        const drift = (Math.abs(elbow.x - state.baselineElbowX) * aspectRatio) / torsoHeight;
+        if (drift > 0.28) {
           frameFaults.push('Pin elbows at sides (no swing)');
         }
       }
       break;
     }
     case 'triceps_overhead': {
-      primaryAngle = calculateAngle(shoulder, elbow, wrist);
-      if (state.baselineElbowPos !== null) {
-        const drift = Math.hypot(
-          elbow.x - state.baselineElbowPos.x,
-          (elbow.z ?? 0) - state.baselineElbowPos.z,
-        );
-        if (drift / torsoHeight > 0.32) {
+      primaryAngle = calculateAngle(shoulder, elbow, wrist, aspectRatio);
+      if (state.baselineElbowX !== null) {
+        const drift = (Math.abs(elbow.x - state.baselineElbowX) * aspectRatio) / torsoHeight;
+        if (drift > 0.32) {
           frameFaults.push('Keep upper arms fixed beside ears');
         }
       }
@@ -343,17 +441,60 @@ export function evaluateFrame(
     }
     case 'leg_extension':
     case 'leg_curl': {
-      primaryAngle = calculateAngle(hip, knee, ankle);
+      primaryAngle = calculateAngle(hip, knee, ankle, aspectRatio);
       break;
     }
     case 'calf_raise': {
-      primaryAngle = calculateAngle(knee, ankle, foot);
+      primaryAngle = calculateAngle(knee, ankle, foot, aspectRatio);
       break;
     }
     case 'abs_flexion': {
-      primaryAngle = calculateAngle(shoulder, hip, knee);
+      primaryAngle = calculateAngle(shoulder, hip, knee, aspectRatio);
       break;
     }
+  }
+
+  // 1. Calibration gate: require steady starting posture before counting reps
+  const inStartPosture = cfg.startHigh
+    ? primaryAngle >= cfg.startThresh
+    : primaryAngle <= cfg.startThresh;
+
+  if (state.phase === 'calibrating') {
+    if (inStartPosture) {
+      state.calibrationFrames += 1;
+      const earShoulderDist = Math.abs(shoulder.y - ear.y);
+      state.baselineShoulderEarDist =
+        state.baselineShoulderEarDist === null
+          ? earShoulderDist
+          : state.baselineShoulderEarDist * 0.7 + earShoulderDist * 0.3;
+      state.baselineElbowX =
+        state.baselineElbowX === null ? elbow.x : state.baselineElbowX * 0.7 + elbow.x * 0.3;
+
+      if (state.calibrationFrames >= REQUIRED_CALIBRATION_FRAMES) {
+        state.phase = 'top';
+      }
+    } else {
+      state.calibrationFrames = 0;
+    }
+    return buildResult(
+      primaryAngle,
+      secondaryAngle,
+      state,
+      trackedJoints,
+      cameraQuality,
+      cameraGuidance ?? (state.phase === 'calibrating' ? cfg.startPrompt : null),
+    );
+  }
+
+  // Update baselines gently while resting at top
+  if (state.phase === 'top') {
+    const earShoulderDist = Math.abs(shoulder.y - ear.y);
+    state.baselineShoulderEarDist =
+      state.baselineShoulderEarDist === null
+        ? earShoulderDist
+        : state.baselineShoulderEarDist * 0.85 + earShoulderDist * 0.15;
+    state.baselineElbowX =
+      state.baselineElbowX === null ? elbow.x : state.baselineElbowX * 0.85 + elbow.x * 0.15;
   }
 
   for (const f of frameFaults) {
@@ -366,6 +507,7 @@ export function evaluateFrame(
   if (cfg.startHigh) {
     if (state.phase === 'top' && primaryAngle < cfg.startThresh) {
       state.phase = 'eccentric';
+      state.repStartMs = timestampMs;
       state.eccentricStartMs = timestampMs;
       state.currentMinAngle = primaryAngle;
       state.currentMaxAngle = primaryAngle;
@@ -382,23 +524,30 @@ export function evaluateFrame(
       (state.phase === 'concentric' || state.phase === 'bottom_pause') &&
       primaryAngle >= cfg.startThresh
     ) {
-      if (state.currentMinAngle > cfg.targetPeak + 10) {
-        state.activeFaults.add(
-          profile === 'squat' ? 'Go deeper (below parallel)' : 'Use full range of motion',
-        );
+      const totalRepMs = state.repStartMs ? timestampMs - state.repStartMs : 0;
+      const romDeg = state.currentMaxAngle - state.currentMinAngle;
+
+      // Reject phantom twitches / noisy half-second glitches
+      if (totalRepMs >= cfg.minRepDurationMs && romDeg >= cfg.minRomDeg) {
+        if (state.currentMinAngle > cfg.targetPeak + 10) {
+          state.activeFaults.add(
+            profile === 'squat' ? 'Go deeper (below parallel)' : 'Use full range of motion',
+          );
+        }
+        const faults = Array.from(state.activeFaults);
+        state.repHistory.push({
+          repNumber: state.repHistory.length + 1,
+          clean: faults.length === 0,
+          eccentricMs: state.lastEccentricMs,
+          pauseMs: state.lastPauseMs,
+          minAngle: Math.round(state.currentMinAngle),
+          maxAngle: Math.round(state.currentMaxAngle),
+          faults,
+          videoTimeSec,
+        });
       }
-      const faults = Array.from(state.activeFaults);
-      state.repHistory.push({
-        repNumber: state.repHistory.length + 1,
-        clean: faults.length === 0,
-        eccentricMs: state.lastEccentricMs,
-        pauseMs: state.lastPauseMs,
-        minAngle: Math.round(state.currentMinAngle),
-        maxAngle: Math.round(state.currentMaxAngle),
-        faults,
-        videoTimeSec,
-      });
       state.phase = 'top';
+      state.repStartMs = null;
       state.eccentricStartMs = null;
       state.bottomStartMs = null;
       state.activeFaults.clear();
@@ -409,6 +558,7 @@ export function evaluateFrame(
   } else {
     if (state.phase === 'top' && primaryAngle > cfg.startThresh) {
       state.phase = 'concentric';
+      state.repStartMs = timestampMs;
       state.eccentricStartMs = null;
       state.bottomStartMs = timestampMs;
       state.currentMinAngle = primaryAngle;
@@ -424,24 +574,30 @@ export function evaluateFrame(
     ) {
       const eccMs = state.eccentricStartMs ? timestampMs - state.eccentricStartMs : 0;
       state.lastEccentricMs = eccMs;
-      if (eccMs > 0 && eccMs < cfg.minEccentricMs) {
-        state.activeFaults.add('Control the lowering (2s+)');
+      const totalRepMs = state.repStartMs ? timestampMs - state.repStartMs : 0;
+      const romDeg = state.currentMaxAngle - state.currentMinAngle;
+
+      if (totalRepMs >= cfg.minRepDurationMs && romDeg >= cfg.minRomDeg) {
+        if (eccMs > 0 && eccMs < cfg.minEccentricMs) {
+          state.activeFaults.add('Control the lowering (2s+)');
+        }
+        if (state.currentMaxAngle < cfg.targetPeak - 10) {
+          state.activeFaults.add('Complete full range of motion');
+        }
+        const faults = Array.from(state.activeFaults);
+        state.repHistory.push({
+          repNumber: state.repHistory.length + 1,
+          clean: faults.length === 0,
+          eccentricMs: state.lastEccentricMs,
+          pauseMs: state.lastPauseMs,
+          minAngle: Math.round(state.currentMinAngle),
+          maxAngle: Math.round(state.currentMaxAngle),
+          faults,
+          videoTimeSec,
+        });
       }
-      if (state.currentMaxAngle < cfg.targetPeak - 10) {
-        state.activeFaults.add('Complete full range of motion');
-      }
-      const faults = Array.from(state.activeFaults);
-      state.repHistory.push({
-        repNumber: state.repHistory.length + 1,
-        clean: faults.length === 0,
-        eccentricMs: state.lastEccentricMs,
-        pauseMs: state.lastPauseMs,
-        minAngle: Math.round(state.currentMinAngle),
-        maxAngle: Math.round(state.currentMaxAngle),
-        faults,
-        videoTimeSec,
-      });
       state.phase = 'top';
+      state.repStartMs = null;
       state.eccentricStartMs = null;
       state.bottomStartMs = null;
       state.activeFaults.clear();
@@ -452,33 +608,38 @@ export function evaluateFrame(
     }
   }
 
-  return buildResult(primaryAngle, secondaryAngle, state, cameraQuality, cameraGuidance, using3D);
+  return buildResult(primaryAngle, secondaryAngle, state, trackedJoints, cameraQuality, cameraGuidance);
 }
 
 function buildResult(
   primaryAngle: number,
   secondaryAngle: number | null,
   state: TrackerState,
+  trackedJoints: [number, number, number],
   cameraQuality: CameraQuality,
   cameraGuidance: string | null,
-  using3D: boolean,
 ): FrameEvaluation {
   const repCount = state.repHistory.length;
   const cleanReps = state.repHistory.filter((r) => r.clean).length;
   const faultyReps = repCount - cleanReps;
   const activeFaultList = Array.from(state.activeFaults);
   const lastRepFaults = repCount > 0 ? state.repHistory[repCount - 1].faults : [];
-  const displayFaults = activeFaultList.length > 0 ? activeFaultList : lastRepFaults;
+  const displayFaults =
+    state.phase === 'calibrating'
+      ? []
+      : activeFaultList.length > 0
+        ? activeFaultList
+        : lastRepFaults;
 
   const formScore =
     repCount === 0
-      ? activeFaultList.length === 0
+      ? activeFaultList.length === 0 || state.phase === 'calibrating'
         ? 100
         : 75
       : Math.round((cleanReps / repCount) * 100);
 
   let statusColor: 'teal' | 'amber' | 'red' = 'teal';
-  if (activeFaultList.length > 0 || formScore < 70) {
+  if (state.phase !== 'calibrating' && (activeFaultList.length > 0 || formScore < 70)) {
     statusColor = activeFaultList.length >= 2 || formScore < 60 ? 'red' : 'amber';
   }
 
@@ -486,6 +647,8 @@ function buildResult(
     primaryAngle: Math.round(primaryAngle),
     secondaryAngle: secondaryAngle !== null ? Math.round(secondaryAngle) : null,
     phase: state.phase,
+    calibrated: state.phase !== 'calibrating',
+    trackedJoints,
     repCount,
     cleanReps,
     faultyReps,
@@ -496,7 +659,6 @@ function buildResult(
     pauseMs: state.lastPauseMs,
     cameraQuality,
     cameraGuidance,
-    using3D,
     state,
   };
 }
