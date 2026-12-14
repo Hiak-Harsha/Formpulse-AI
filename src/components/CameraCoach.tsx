@@ -19,6 +19,7 @@ import {
   type Landmark,
   type TrackerState,
 } from '../engine/biomechanics';
+import { LandmarkSmoother } from '../engine/oneEuroFilter';
 import { ExerciseFormDemo } from './ExerciseFormDemo';
 
 interface CameraCoachProps {
@@ -55,6 +56,8 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const stateRef = useRef<TrackerState>(createInitialTrackerState());
+  const smoother2DRef = useRef<LandmarkSmoother>(new LandmarkSmoother());
+  const smoother3DRef = useRef<LandmarkSmoother>(new LandmarkSmoother());
   const rafRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastVideoTsRef = useRef<number>(0);
@@ -93,11 +96,13 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
   useEffect(() => {
     stateRef.current = createInitialTrackerState();
+    smoother2DRef.current.reset();
+    smoother3DRef.current.reset();
     lastRepSpokenRef.current = 0;
     setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
   }, [exercise]);
 
-  // Load MediaPipe PoseLandmarker with automatic GPU -> CPU fallback
+  // Load MediaPipe PoseLandmarker (Full accuracy model with automatic Lite/CPU fallback)
   useEffect(() => {
     let cancelled = false;
     async function init() {
@@ -105,22 +110,32 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
         const vision = await FilesetResolver.forVisionTasks(
           'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm',
         );
-        const modelAssetPath =
+        const fullModel =
+          'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+        const liteModel =
           'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 
         let landmarker: PoseLandmarker;
         try {
           landmarker = await PoseLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath, delegate: 'GPU' },
+            baseOptions: { modelAssetPath: fullModel, delegate: 'GPU' },
             runningMode: 'VIDEO',
             numPoses: 1,
           });
         } catch {
-          landmarker = await PoseLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath, delegate: 'CPU' },
-            runningMode: 'VIDEO',
-            numPoses: 1,
-          });
+          try {
+            landmarker = await PoseLandmarker.createFromOptions(vision, {
+              baseOptions: { modelAssetPath: fullModel, delegate: 'CPU' },
+              runningMode: 'VIDEO',
+              numPoses: 1,
+            });
+          } catch {
+            landmarker = await PoseLandmarker.createFromOptions(vision, {
+              baseOptions: { modelAssetPath: liteModel, delegate: 'CPU' },
+              runningMode: 'VIDEO',
+              numPoses: 1,
+            });
+          }
         }
 
         if (!cancelled) {
@@ -212,19 +227,28 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
       try {
         const result = landmarker.detectForVideo(video, ts);
-        const landmarks = (result.landmarks?.[0] ?? []) as Landmark[];
-        if (landmarks.length >= 29) {
+        const raw2D = (result.landmarks?.[0] ?? []) as Landmark[];
+        const raw3D = (result.worldLandmarks?.[0] ?? []) as Landmark[];
+
+        if (raw2D.length >= 29) {
+          const smoothed2D = smoother2DRef.current.smooth(raw2D, ts);
+          const smoothed3D =
+            raw3D.length >= 29 ? smoother3DRef.current.smooth(raw3D, ts) : undefined;
+          const videoTimeSec = mode === 'video' ? Number(video.currentTime.toFixed(1)) : undefined;
+
           const nextEval = evaluateFrame(
             exercise.biomechProfile,
-            landmarks,
+            smoothed2D,
             stateRef.current,
             ts,
+            smoothed3D,
+            videoTimeSec,
           );
           stateRef.current = nextEval.state;
           setEvalResult(nextEval);
 
           drawSkeleton(
-            landmarks,
+            smoothed2D,
             STATUS_HEX[nextEval.statusColor],
             video.videoWidth || 640,
             video.videoHeight || 480,
@@ -246,7 +270,7 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
       }
     }
     rafRef.current = requestAnimationFrame(processLoop);
-  }, [drawSkeleton, exercise.biomechProfile, speak]);
+  }, [drawSkeleton, exercise.biomechProfile, mode, speak]);
 
   const startCamera = useCallback(async () => {
     setCameraError(null);
@@ -310,6 +334,8 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
   const resetSet = () => {
     stateRef.current = createInitialTrackerState();
+    smoother2DRef.current.reset();
+    smoother3DRef.current.reset();
     lastRepSpokenRef.current = 0;
     setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
     const canvas = canvasRef.current;
@@ -392,6 +418,9 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
       {modelError && <div className="alert error">{modelError}</div>}
       {cameraError && <div className="alert warn">{cameraError}</div>}
+      {evalResult.cameraGuidance && (cameraActive || mode === 'video') && (
+        <div className="alert warn">{evalResult.cameraGuidance}</div>
+      )}
 
       <div className="video-stage">
         <video
@@ -463,10 +492,26 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
       {evalResult.state.repHistory.length > 0 && (
         <div className="rep-breakdown">
           {evalResult.state.repHistory.map((r) => (
-            <span key={r.repNumber} className={`rep-pill ${r.clean ? 'clean' : 'fault'}`}>
+            <button
+              key={r.repNumber}
+              type="button"
+              className={`rep-pill ${r.clean ? 'clean' : 'fault'}`}
+              title={
+                r.videoTimeSec !== undefined
+                  ? `Jump to ${r.videoTimeSec}s in video`
+                  : undefined
+              }
+              onClick={() => {
+                if (r.videoTimeSec !== undefined && videoRef.current) {
+                  videoRef.current.currentTime = Math.max(0, r.videoTimeSec - 1.5);
+                  videoRef.current.play().catch(() => {});
+                }
+              }}
+            >
               R{r.repNumber}: {(r.eccentricMs / 1000).toFixed(1)}s • {r.minAngle}°–{r.maxAngle}°
+              {r.videoTimeSec !== undefined && ` @ ${r.videoTimeSec}s`}
               {!r.clean && ` (${r.faults[0]})`}
-            </span>
+            </button>
           ))}
         </div>
       )}
