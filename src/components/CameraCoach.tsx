@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ExerciseSpec } from '../data/program';
+import type { BiomechProfile, ExerciseSpec } from '../data/program';
 import {
   createInitialTrackerState,
   evaluateFrame,
@@ -19,6 +19,13 @@ import {
   type Landmark,
   type TrackerState,
 } from '../engine/biomechanics';
+import {
+  classifyExercisePattern,
+  createMotionWindow,
+  pushMotionSample,
+  type ExerciseClassification,
+  type MotionWindow,
+} from '../engine/exerciseClassifier';
 import { LandmarkSmoother } from '../engine/oneEuroFilter';
 import { ExerciseFormDemo } from './ExerciseFormDemo';
 
@@ -57,12 +64,16 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const stateRef = useRef<TrackerState>(createInitialTrackerState());
   const smoother2DRef = useRef<LandmarkSmoother>(new LandmarkSmoother());
+  const motionWinRef = useRef<MotionWindow>(createMotionWindow());
+  const lastVideoTimeRef = useRef<number>(0);
   const rafRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastVideoTsRef = useRef<number>(0);
   const lastSpokenRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const lastRepSpokenRef = useRef<number>(0);
 
+  const [activeProfile, setActiveProfile] = useState<BiomechProfile>(exercise.biomechProfile);
+  const [detectedExercise, setDetectedExercise] = useState<ExerciseClassification | null>(null);
   const [mode, setMode] = useState<'camera' | 'video'>('camera');
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [modelReady, setModelReady] = useState(false);
@@ -94,8 +105,12 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   );
 
   useEffect(() => {
+    setActiveProfile(exercise.biomechProfile);
+    setDetectedExercise(null);
     stateRef.current = createInitialTrackerState();
     smoother2DRef.current.reset();
+    motionWinRef.current = createMotionWindow();
+    lastVideoTimeRef.current = 0;
     lastRepSpokenRef.current = 0;
     setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
   }, [exercise]);
@@ -254,26 +269,43 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
     if (!video || !landmarker) return;
 
     if (video.readyState >= 2 && !video.paused && !video.ended) {
+      // If video looped or replayed from start, reset state so analysis is 100% deterministic
+      if (mode === 'video' && video.currentTime < lastVideoTimeRef.current - 0.5) {
+        stateRef.current = createInitialTrackerState();
+        smoother2DRef.current.reset();
+        motionWinRef.current = createMotionWindow();
+        lastRepSpokenRef.current = 0;
+      }
+      if (mode === 'video') {
+        lastVideoTimeRef.current = video.currentTime;
+      }
+
       // Strictly monotonic integer timestamp required by MediaPipe detectForVideo
-      const ts = Math.max(lastVideoTsRef.current + 1, Math.round(performance.now()));
-      lastVideoTsRef.current = ts;
+      const mpTs = Math.max(lastVideoTsRef.current + 1, Math.round(performance.now()));
+      lastVideoTsRef.current = mpTs;
+      // Deterministic video-time timestamp in video mode, wall-clock in live camera mode
+      const evalTs = mode === 'video' ? Math.round(video.currentTime * 1000) : mpTs;
 
       try {
-        const result = landmarker.detectForVideo(video, ts);
+        const result = landmarker.detectForVideo(video, mpTs);
         const raw2D = (result.landmarks?.[0] ?? []) as Landmark[];
 
         if (raw2D.length >= 29) {
           const vw = video.videoWidth || 640;
           const vh = video.videoHeight || 480;
           const aspectRatio = vw / vh;
-          const smoothed2D = smoother2DRef.current.smooth(raw2D, ts);
+          const smoothed2D = smoother2DRef.current.smooth(raw2D, evalTs);
           const videoTimeSec = mode === 'video' ? Number(video.currentTime.toFixed(1)) : undefined;
 
+          pushMotionSample(motionWinRef.current, smoothed2D, aspectRatio);
+          const cls = classifyExercisePattern(motionWinRef.current);
+          if (cls) setDetectedExercise(cls);
+
           const nextEval = evaluateFrame(
-            exercise.biomechProfile,
+            activeProfile,
             smoothed2D,
             stateRef.current,
-            ts,
+            evalTs,
             aspectRatio,
             videoTimeSec,
           );
@@ -305,7 +337,7 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
       }
     }
     rafRef.current = requestAnimationFrame(processLoop);
-  }, [drawSkeleton, exercise.biomechProfile, mode, speak]);
+  }, [activeProfile, drawSkeleton, mode, speak]);
 
   const startCamera = useCallback(async () => {
     setCameraError(null);
@@ -370,8 +402,11 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
   const resetSet = () => {
     stateRef.current = createInitialTrackerState();
     smoother2DRef.current.reset();
+    motionWinRef.current = createMotionWindow();
+    lastVideoTimeRef.current = 0;
     lastRepSpokenRef.current = 0;
-    setEvalResult(evaluateFrame(exercise.biomechProfile, [], stateRef.current, 0));
+    setDetectedExercise(null);
+    setEvalResult(evaluateFrame(activeProfile, [], stateRef.current, 0));
     const canvas = canvasRef.current;
     if (canvas) {
       canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
@@ -452,6 +487,27 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
 
       {modelError && <div className="alert error">{modelError}</div>}
       {cameraError && <div className="alert warn">{cameraError}</div>}
+      {detectedExercise && detectedExercise.detectedProfile !== activeProfile && (
+        <div className="alert warn" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span>
+            Detected movement looks like <strong>{detectedExercise.label}</strong> ({detectedExercise.confidence}% match) — currently checking <strong>{activeProfile.replace('_', ' ')}</strong>.
+          </span>
+          <button
+            type="button"
+            className="primary-btn"
+            onClick={() => {
+              const nextProf = detectedExercise.detectedProfile;
+              setActiveProfile(nextProf);
+              stateRef.current = createInitialTrackerState();
+              smoother2DRef.current.reset();
+              lastRepSpokenRef.current = 0;
+              setEvalResult(evaluateFrame(nextProf, [], stateRef.current, 0));
+            }}
+          >
+            Switch to {detectedExercise.label}
+          </button>
+        </div>
+      )}
       {evalResult.cameraGuidance && (cameraActive || mode === 'video') && (
         <div className="alert warn">{evalResult.cameraGuidance}</div>
       )}
@@ -463,6 +519,16 @@ export function CameraCoach({ exercise, onSaveSet, onClose }: CameraCoachProps) 
           controls={mode === 'video'}
           muted={mode === 'camera'}
           className="coach-video"
+          onPlay={() => {
+            if (mode === 'video' && videoRef.current && videoRef.current.currentTime < 0.35) {
+              stateRef.current = createInitialTrackerState();
+              smoother2DRef.current.reset();
+              motionWinRef.current = createMotionWindow();
+              lastVideoTimeRef.current = 0;
+              lastRepSpokenRef.current = 0;
+              setEvalResult(evaluateFrame(activeProfile, [], stateRef.current, 0));
+            }
+          }}
         />
         <canvas ref={canvasRef} className="coach-canvas" />
 
